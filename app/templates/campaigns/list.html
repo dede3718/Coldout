@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Campaigns{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>{{ "Archived campaigns" if archived else "Campaigns" }}</h1>
+    <p class="muted">
+      {% if archived %}Restore a campaign to work on it again.
+      {% else %}Each campaign is one outreach goal with its own brief, pipeline and contacts.{% endif %}
+    </p>
+  </div>
+  <div class="page-actions">
+    {% if archived %}
+      <a class="btn btn-ghost" href="/campaigns">{{ icon('arrow-left', 16) }} Active campaigns</a>
+    {% else %}
+      {% if archived_count %}<a class="btn btn-ghost" href="/campaigns?archived=1">{{ icon('archive', 16) }} Archived ({{ archived_count }})</a>{% endif %}
+      <a class="btn btn-primary" href="/campaigns/new" data-shortcut="n">{{ icon('plus', 16) }} New campaign <kbd>N</kbd></a>
+    {% endif %}
+  </div>
+</header>
+
+{% if summaries %}
+<div class="campaign-grid">
+  {% for s in summaries %}{% set c = s.campaign %}
+  <article class="campaign-card">
+    <a class="card-link" href="/campaigns/{{ c.id }}" aria-label="Open {{ c.name }}"></a>
+    <div class="campaign-card-top">
+      <h2>{{ c.name }}</h2>
+      {% if archived %}
+      <form method="post" action="/campaigns/{{ c.id }}/restore" class="card-action">
+        <button class="btn btn-small btn-ghost">{{ icon('restore', 14) }} Restore</button>
+      </form>
+      {% endif %}
+    </div>
+    <p class="campaign-ask">{{ c.the_ask or "No request written yet — add it in Settings." }}</p>
+    <div class="stage-bar" role="img" aria-label="Pipeline overview">
+      {% if s.total %}
+        {% for st in s.stages %}{% set n = s.counts.get(st.id, 0) %}{% if n %}
+        <span class="seg c-{{ st.color }}" style="flex: {{ n }}" title="{{ st.name }}: {{ n }}"></span>
+        {% endif %}{% endfor %}
+      {% else %}<span class="seg seg-empty"></span>{% endif %}
+    </div>
+    <div class="campaign-meta">
+      <span>{{ s.total }} contact{{ "" if s.total == 1 else "s" }}{% if s.follow_ups_due %} · <span class="due-chip">{{ s.follow_ups_due }} follow-up{{ "s" if s.follow_ups_due != 1 }} due</span>{% endif %}</span>
+      <span>Updated {{ c.updated_at | timeago }}</span>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-state">
+  {% if archived %}
+    <h2>No archived campaigns</h2>
+    <p class="muted">Campaigns you archive show up here.</p>
+  {% else %}
+    <div class="empty-illustration">{{ icon('campaigns', 40) }}</div>
+    <h2>Start your first campaign</h2>
+    <p class="muted">A campaign holds one outreach goal — for example <em>“Research interviews with
+      the coffee value chain”</em>. You describe who you are and what you ask once, and every email
+      drafted for that campaign builds on it.</p>
+    <a class="btn btn-primary" href="/campaigns/new" data-shortcut="n">{{ icon('plus', 16) }} New campaign</a>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

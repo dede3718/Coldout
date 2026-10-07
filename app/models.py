@@ -1,0 +1,200 @@
+"""Database tables.
+
+People and companies exist once. A Campaign *enrolls* contacts through Enrollment, which holds
+everything campaign-specific (stage, follow-ups, priority). See the plan for the reasoning.
+
+Every table has an integer `id` primary key plus created_at / updated_at. Rows that the user can
+"delete" are soft-deleted through `archived_at` so nothing is lost by accident.
+Times are timezone-aware UTC (SQLModel's UTCDateTime rejects naive datetimes).
+"""
+from datetime import datetime, timezone
+from typing import Optional
+
+from sqlalchemy import CheckConstraint, ForeignKeyConstraint, UniqueConstraint
+from sqlmodel import JSON, Column, Field, SQLModel
+
+from app.config import DEFAULT_MODEL
+
+# Named constraints let Alembic alter SQLite tables reliably later on.
+SQLModel.metadata.naming_convention = {
+    "ix": "ix_%(column_0_label)s",
+    "uq": "uq_%(table_name)s_%(column_0_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
+
+STAGE_KINDS = ("open", "won", "lost")
+# Stages with a system role are used by automation (follow-up rule, reply classification).
+# They can be renamed and recoloured but not deleted.
+SYSTEM_ROLES = ("new", "contacted", "follow_up", "replied", "won", "lost")
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Timestamped(SQLModel):
+    created_at: datetime = Field(default_factory=utcnow, nullable=False)
+    updated_at: datetime = Field(
+        default_factory=utcnow, nullable=False, sa_column_kwargs={"onupdate": utcnow}
+    )
+
+
+class Company(Timestamped, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(max_length=200, index=True)
+    website: Optional[str] = None
+    sector: Optional[str] = None
+    extra: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    archived_at: Optional[datetime] = None
+
+
+class Contact(Timestamped, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    company_id: Optional[int] = Field(default=None, foreign_key="company.id", index=True)
+    first_name: str = ""
+    last_name: str = ""
+    # Unique when present; several contacts may have no email (NULL).
+    email: Optional[str] = Field(default=None, unique=True, index=True)
+    role: Optional[str] = None
+    linkedin: Optional[str] = None
+    notes: str = ""
+    extra: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    archived_at: Optional[datetime] = None
+
+
+class Campaign(Timestamped, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(max_length=120)
+    # The brief: what the AI needs to write good emails.
+    about_me: str = ""
+    the_ask: str = ""
+    why_them: str = ""
+    tone: str = "Warm, concise and professional"
+    language: str = "English"
+    follow_up_days: int = 5
+    max_follow_ups: int = 2
+    model: str = DEFAULT_MODEL
+    custom_fields: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    archived_at: Optional[datetime] = None
+
+
+class Stage(Timestamped, table=True):
+    __table_args__ = (
+        # Lets Enrollment reference (stage id, campaign id) together, see below.
+        UniqueConstraint("id", "campaign_id", name="uq_stage_id_campaign"),
+        UniqueConstraint("campaign_id", "system_role", name="uq_stage_campaign_role"),
+        CheckConstraint("kind IN ('open', 'won', 'lost')", name="kind"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    campaign_id: int = Field(foreign_key="campaign.id", index=True)
+    name: str = Field(max_length=60)
+    position: int = 0
+    kind: str = "open"
+    color: str = "slate"
+    system_role: Optional[str] = None
+    # Deleted stages are hidden, not erased: stage history (StageChange) still points to them.
+    archived_at: Optional[datetime] = None
+
+
+class Enrollment(Timestamped, table=True):
+    __table_args__ = (
+        UniqueConstraint("campaign_id", "contact_id", name="uq_enrollment_campaign_contact"),
+        # The database itself guarantees a contact's stage belongs to the same campaign.
+        ForeignKeyConstraint(
+            ["stage_id", "campaign_id"],
+            ["stage.id", "stage.campaign_id"],
+            name="fk_enrollment_stage_same_campaign",
+        ),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    campaign_id: int = Field(foreign_key="campaign.id", index=True)
+    contact_id: int = Field(foreign_key="contact.id", index=True)
+    stage_id: int = Field(index=True)
+    stage_entered_at: datetime = Field(default_factory=utcnow, nullable=False)
+    value_chain_role: Optional[str] = None
+    priority: Optional[float] = None
+    last_contacted_at: Optional[datetime] = None
+    follow_up_count: int = 0
+    archived_at: Optional[datetime] = None
+
+
+class StageChange(Timestamped, table=True):
+    __table_args__ = (
+        CheckConstraint("source IN ('manual', 'rule', 'ai', 'import', 'sync')", name="source"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    enrollment_id: int = Field(foreign_key="enrollment.id", index=True)
+    from_stage_id: Optional[int] = Field(default=None, foreign_key="stage.id")
+    to_stage_id: int = Field(foreign_key="stage.id")
+    source: str = "manual"
+
+
+class Message(Timestamped, table=True):
+    __table_args__ = (
+        CheckConstraint("direction IN ('out', 'in')", name="direction"),
+        CheckConstraint(
+            "status IN ('draft', 'approved', 'sent', 'received')", name="status"
+        ),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    enrollment_id: int = Field(foreign_key="enrollment.id", index=True)
+    direction: str = "out"
+    status: str = "draft"
+    subject: str = ""
+    body: str = ""
+    # Outlook message id once synced; unique so a reply is never imported twice.
+    external_id: Optional[str] = Field(default=None, unique=True)
+    sent_at: Optional[datetime] = None
+    archived_at: Optional[datetime] = None
+
+
+class MailEvent(Timestamped, table=True):
+    """An Outlook email to (direction "out") or from (direction "in") a known contact, and what the
+    sync did with it.
+
+    Only emails involving contacts are stored, and only metadata (no body). One row per
+    (email, contact), so re-syncing never applies the same email twice.
+    """
+
+    __table_args__ = (
+        CheckConstraint("direction IN ('out', 'in')", name="direction"),
+        CheckConstraint(
+            "status IN ('applied', 'needs_review', 'no_action', 'resolved', 'ignored', 'auto_reply')",
+            name="status",
+        ),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    external_id: str = Field(unique=True)  # "<direction>:<internet message id>|<contact id>"
+    contact_id: int = Field(foreign_key="contact.id", index=True)
+    enrollment_id: Optional[int] = Field(default=None, foreign_key="enrollment.id", index=True)
+    direction: str = "out"
+    mail_at: datetime  # when it was sent (out) or received (in)
+    subject: str = ""
+    status: str
+    action: str = ""  # what happened, in plain words, shown on the sync page
+    candidates: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+
+
+class Judgment(Timestamped, table=True):
+    """A raw TypeSafe/Jev answer, stored so it can be reused without paying again."""
+
+    __table_args__ = (
+        CheckConstraint(
+            "enrollment_id IS NOT NULL OR message_id IS NOT NULL", name="has_subject"
+        ),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    enrollment_id: Optional[int] = Field(default=None, foreign_key="enrollment.id", index=True)
+    message_id: Optional[int] = Field(default=None, foreign_key="message.id", index=True)
+    question_key: str
+    answer: str
+    probability: Optional[float] = None
+    model: str = ""

@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Outlook sync{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Outlook sync</h1>
+    <p class="muted">When you email a contact, they move to “Contacted”; when they reply, they move to “Replied”. No dragging needed.</p>
+  </div>
+  {% if settings.enabled %}
+  <form method="post" action="/sync/run" data-submit-once>
+    <button class="btn btn-primary" {% if running %}disabled{% endif %}>{{ icon('restore', 16) }} {{ "Syncing…" if running else "Sync now" }}</button>
+  </form>
+  {% endif %}
+</header>
+
+<div class="settings-layout">
+  <div class="side-col-main">
+    {% if settings.last_error %}
+    <div class="form-alert" role="alert">Last attempt failed: {{ settings.last_error }}</div>
+    {% endif %}
+
+    {% if not settings.enabled %}
+    <section class="panel">
+      <h2 class="panel-title">Connect to Outlook</h2>
+      <p class="muted">Coldout reads your <strong>Sent Items</strong> and <strong>Inbox</strong> through the classic Outlook app on this PC,
+        using the account you're already signed in with. No password, no IT approval.</p>
+      <form method="post" action="/sync/connect" data-submit-once>
+        <button class="btn btn-primary">Connect to Outlook</button>
+      </form>
+      <p class="hint">Outlook may start in the background the first time. If it asks whether to allow access, choose Allow.</p>
+    </section>
+    {% else %}
+
+    {% if reviews %}
+    <section class="panel review-panel">
+      <h2 class="panel-title">Needs your decision ({{ reviews | length }})</h2>
+      <p class="muted small">These people are waiting in several campaigns. Which campaign was the email about?</p>
+      <ul class="review-list">
+        {% for r in reviews %}
+        <li>
+          <div><strong>{{ r.name }}</strong> <span class="muted small">{{ r.email }}</span></div>
+          <div class="small">{{ "Reply from them" if r.row.direction == 'in' else "You wrote" }}: “{{ r.row.subject or "(no subject)" }}” · {{ r.row.mail_at | localtime('%d %b %Y %H:%M') }}</div>
+          <form method="post" action="/sync/review/{{ r.row.id }}" class="review-actions">
+            {% for o in r.options %}
+            <button class="btn btn-small btn-secondary" name="enrollment_id" value="{{ o.id }}">{{ o.campaign.name }}</button>
+            {% endfor %}
+            <button class="btn btn-small btn-ghost" name="enrollment_id" value="none">Not campaign-related</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    <section class="panel">
+      <h2 class="panel-title">Recent activity</h2>
+      {% if activity %}
+      <table class="data-table activity-table">
+        <thead><tr><th>When</th><th></th><th>Contact</th><th>Subject</th><th>What happened</th></tr></thead>
+        <tbody>
+          {% for a in activity %}
+          <tr>
+            <td class="nowrap muted">{{ a.row.mail_at | localtime('%d %b %H:%M') }}</td>
+            <td class="direction direction-{{ a.row.direction }}" title="{{ 'Received from them' if a.row.direction == 'in' else 'Sent by you' }}">{{ "↙ in" if a.row.direction == 'in' else "↗ out" }}</td>
+            <td><span class="cell-main">{{ a.name }}</span>{% if a.campaign %}<span class="cell-sub">{{ a.campaign.name }}</span>{% endif %}</td>
+            <td class="small">{{ a.row.subject or "(no subject)" }}</td>
+            <td class="small status-{{ a.row.status }}">{{ a.row.action }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="muted small">Nothing yet. Emails to and from your contacts will show up here after a sync.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  <div class="side-col">
+    {% if settings.enabled %}
+    <section class="panel">
+      <h2 class="panel-title">Status</h2>
+      <dl class="extra-list">
+        <dt>Mailbox</dt><dd>{{ settings.accounts | join(", ") if settings.accounts else "Default Outlook mailbox" }}</dd>
+        <dt>Last sync</dt><dd>{% if settings.last_sync %}{{ settings.last_sync | fromiso | timeago }}{% else %}never{% endif %}</dd>
+        {% if settings.last_report %}<dt>Result</dt><dd>{{ settings.last_report }}</dd>{% endif %}
+      </dl>
+      <form method="post" action="/sync/settings" class="form compact sync-settings">
+        <label class="radio"><input type="checkbox" name="auto" {% if settings.auto %}checked{% endif %}> Sync automatically every 10 minutes while Coldout is open</label>
+        <div class="field">
+          <label for="lookback_days">On the first sync, look back (days)</label>
+          <input id="lookback_days" name="lookback_days" type="number" min="1" max="90" value="{{ settings.lookback_days }}">
+        </div>
+        <button class="btn btn-small btn-secondary">Save</button>
+      </form>
+      <form method="post" action="/sync/disconnect" data-confirm="Turn off Outlook sync? Contacts and history stay as they are." data-confirm-ok="Turn off">
+        <button class="btn btn-small btn-danger-ghost sync-off">Turn off sync</button>
+      </form>
+    </section>
+    {% endif %}
+    <section class="panel">
+      <h2 class="panel-title">How matching works</h2>
+      <ul class="tips-list small muted">
+        <li>Only <strong>Sent Items</strong> and the <strong>Inbox</strong> are read, and only the addresses, subject and date. Email text is never stored.</li>
+        <li>An email counts when a <strong>To</strong> or <strong>Cc</strong> address exactly matches a contact's email.</li>
+        <li>“To contact” → <strong>Contacted</strong>. “Follow-up due” → back to Contacted, +1 follow-up.</li>
+        <li>A <strong>reply</strong> from a contact moves them to <strong>Replied</strong> (and stops follow-up reminders).</li>
+        <li>Out-of-office and other automatic replies are recognised and don't move anyone.</li>
+        <li>Replied, Accepted or Declined contacts are never moved — the email is just recorded.</li>
+        <li>Emails to or from people who aren't contacts are ignored and not stored.</li>
+        <li>Coldout never sends anything.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

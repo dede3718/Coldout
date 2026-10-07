@@ -1,0 +1,39 @@
+{# Stage tabs: click to show a stage, drop a contact on one to move them there. Refreshes its counts
+   after every change. hx-disinherit: the tab links must not inherit the outerHTML swap. #}
+<div class="stage-tabs-wrap" id="stage-tabs" hx-get="/campaigns/{{ campaign.id }}/stage-tabs"
+     hx-include="#table-filters" hx-trigger="contactsChanged from:body" hx-swap="outerHTML" hx-disinherit="*">
+  <nav class="stage-tabs" aria-label="Pipeline stages">
+    <a href="/campaigns/{{ campaign.id }}" class="stage-tab {% if not stage_id %}active{% endif %}"
+       data-stage-tab data-stage-id="" {% if not stage_id %}aria-current="page"{% endif %}>
+      All <span class="tab-count">{{ total }}</span>
+    </a>
+    {% for st in stages %}
+    <a href="/campaigns/{{ campaign.id }}?stage={{ st.id }}" class="stage-tab {% if st.id == stage_id %}active{% endif %}"
+       data-stage-tab data-stage-id="{{ st.id }}" data-stage-name="{{ st.name }}"
+       {% if st.id == stage_id %}aria-current="page"{% endif %}>
+      <span class="dot c-{{ st.color }}"></span>{{ st.name }}
+      <span class="tab-count {% if st.system_role == 'follow_up' and counts.get(st.id) %}tab-count-due{% endif %}">{{ counts.get(st.id, 0) }}</span>
+    </a>
+    {% endfor %}
+  </nav>
+  {% if pipeline.follow_ups_due or pipeline.exhausted %}
+  <div class="pipeline-banner">
+    {% if pipeline.follow_ups_due %}
+    <span class="banner-item">
+      <span class="dot c-amber"></span>
+      <strong>{{ pipeline.follow_ups_due }} follow-up{{ "s" if pipeline.follow_ups_due != 1 }} due</strong>
+      — no reply after {{ campaign.follow_up_days }} day{{ "s" if campaign.follow_up_days != 1 }}.
+      {% if stage_id != pipeline.follow_up_stage.id %}<a href="/campaigns/{{ campaign.id }}?stage={{ pipeline.follow_up_stage.id }}"
+         data-stage-tab-link="{{ pipeline.follow_up_stage.id }}">Show them</a>{% endif %}
+    </span>
+    {% endif %}
+    {% if pipeline.exhausted %}
+    <span class="banner-item">
+      <span class="dot c-slate"></span>
+      {{ pipeline.exhausted }} {{ "person has" if pipeline.exhausted == 1 else "people have" }} not replied after
+      {{ campaign.max_follow_ups }} follow-up{{ "s" if campaign.max_follow_ups != 1 }} — consider moving them to Declined.
+    </span>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>

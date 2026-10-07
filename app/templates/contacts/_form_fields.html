@@ -1,0 +1,56 @@
+{% from "_macros.html" import field_error %}
+{# Shared contact fields. Needs: form, company_names, optional shared_company #}
+<div class="field-row">
+  <div class="field">
+    <label for="cf-first_name">First name</label>
+    <input id="cf-first_name" name="first_name" value="{{ form.first_name }}" maxlength="100" autocomplete="off"
+           {% if form.errors.first_name %}aria-invalid="true"{% endif %}>
+    {{ field_error(form, 'first_name') }}
+  </div>
+  <div class="field">
+    <label for="cf-last_name">Last name</label>
+    <input id="cf-last_name" name="last_name" value="{{ form.last_name }}" maxlength="100" autocomplete="off"
+           {% if form.errors.last_name %}aria-invalid="true"{% endif %}>
+    {{ field_error(form, 'last_name') }}
+  </div>
+</div>
+<div class="field">
+  <label for="cf-email">Email</label>
+  <input id="cf-email" name="email" type="email" value="{{ form.email }}" autocomplete="off"
+         {% if form.errors.email %}aria-invalid="true"{% endif %}>
+  {{ field_error(form, 'email') }}
+</div>
+<div class="field-row">
+  <div class="field">
+    <label for="cf-company">Company</label>
+    <input id="cf-company" name="company" value="{{ form.company }}" list="company-names" maxlength="200" autocomplete="off"
+           {% if form.errors.company %}aria-invalid="true"{% endif %}>
+    <datalist id="company-names">{% for n in company_names %}<option value="{{ n }}">{% endfor %}</datalist>
+    {{ field_error(form, 'company') }}
+  </div>
+  <div class="field">
+    <label for="cf-role">Role</label>
+    <input id="cf-role" name="role" value="{{ form.role }}" maxlength="200" autocomplete="off"
+           {% if form.errors.role %}aria-invalid="true"{% endif %}>
+    {{ field_error(form, 'role') }}
+  </div>
+</div>
+<div class="field-row">
+  <div class="field">
+    <label for="cf-sector">Sector</label>
+    <input id="cf-sector" name="sector" value="{{ form.sector }}" autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="cf-website">Company website</label>
+    <input id="cf-website" name="website" value="{{ form.website }}" placeholder="example.com" autocomplete="off">
+  </div>
+</div>
+{% if shared_company %}<p class="hint">Sector and website are shared by everyone at this company.</p>{% endif %}
+<div class="field">
+  <label for="cf-linkedin">LinkedIn</label>
+  <input id="cf-linkedin" name="linkedin" value="{{ form.linkedin }}" placeholder="linkedin.com/in/…" autocomplete="off">
+</div>
+<div class="field">
+  <label for="cf-notes">Notes <span class="label-hint">— anything that helps personalise the email</span></label>
+  <textarea id="cf-notes" name="notes" rows="4">{{ form.notes }}</textarea>
+</div>

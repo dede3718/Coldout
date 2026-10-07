@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ status }}{% endblock %}
+{% block content %}
+<div class="empty-state page-empty">
+  <p class="empty-kicker">Error {{ status }}</p>
+  <h1>{{ detail }}</h1>
+  <p class="muted">It may have been removed, or the link is wrong.</p>
+  <a class="btn btn-primary" href="/campaigns">Back to campaigns</a>
+</div>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Import contacts{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <a class="crumb" href="/campaigns/{{ campaign.id }}/import">{{ icon('arrow-left', 14) }} Choose another file</a>
+    <h1>Check the columns</h1>
+    <p class="muted">Step 2 of 2 — <strong>{{ upload.filename }}</strong>, {{ upload.rows | length }} rows.
+      Tell Coldout what each column contains. Nothing is saved until you click Import.</p>
+  </div>
+</header>
+
+<form method="post" action="/campaigns/{{ campaign.id }}/import/{{ token }}" class="import-map" id="map-form"
+      hx-post="/campaigns/{{ campaign.id }}/import/{{ token }}/analyse" hx-trigger="change"
+      hx-target="#analysis" hx-swap="outerHTML" data-submit-once>
+  {% if error %}<div class="form-alert" role="alert">{{ error }}</div>{% endif %}
+
+  <section class="panel">
+    <h2 class="panel-title">Columns</h2>
+    <table class="map-table">
+      <thead><tr><th>Column in your file</th><th>Example values</th><th>Import as</th></tr></thead>
+      <tbody>
+        {% for header in upload.headers %}{% set i = loop.index0 %}
+        <tr class="{% if mapping[i] == 'ignore' %}is-ignored{% endif %}">
+          <td class="map-header">{{ header }}</td>
+          <td class="map-samples">{% for s in samples[i] %}<span class="sample">{{ s | truncate(40) }}</span>{% else %}<span class="muted small">empty</span>{% endfor %}</td>
+          <td>
+            <select name="col_{{ i }}" aria-label="Import “{{ header }}” as">
+              {% for value, label in field_choices %}
+              <option value="{{ value }}" {% if value == mapping[i] %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  {% include "imports/_analysis.html" %}
+</form>
+{% endblock %}

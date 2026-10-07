@@ -1,0 +1,58 @@
+{% from "_macros.html" import icon %}
+{# Side panel for a contact outside a campaign (All contacts page) #}
+<div class="drawer-inner" data-contact-id="{{ contact.id }}" data-refresh-url="/contacts/{{ contact.id }}/panel">
+  <header class="drawer-head">
+    <div class="avatar">{{ (name[:1] or "?") | upper }}</div>
+    <div class="drawer-title">
+      <h2>{{ name }}</h2>
+      <p class="muted">{{ company.name if company else "No company" }}{% if contact.role %} · {{ contact.role }}{% endif %}</p>
+    </div>
+    <button type="button" class="icon-btn icon-btn-plain" data-drawer-close aria-label="Close panel">✕</button>
+  </header>
+  <div class="drawer-scroll">
+    <section class="drawer-section">
+      <h3 class="section-title">Campaigns</h3>
+      <div class="campaign-membership">
+        {% if campaigns %}
+        <ul class="plain-list">
+          {% for camp, st, en in campaigns %}
+          <li><a href="/campaigns/{{ camp.id }}">{{ camp.name }}</a> <span class="dot c-{{ st.color }}"></span> {{ st.name }}</li>
+          {% endfor %}
+        </ul>
+        {% else %}<p class="muted small">Not in any campaign.</p>{% endif %}
+
+        {% if available_campaigns %}
+        <details class="add-campaign">
+          <summary class="btn btn-small btn-secondary">{{ icon('plus', 14) }} Add to campaign</summary>
+          <form class="add-campaign-form" hx-post="/contacts/{{ contact.id }}/enroll" hx-target="#drawer-body" hx-swap="innerHTML">
+            <select name="campaign_id" aria-label="Campaign to add {{ name }} to">
+              {% for c in available_campaigns %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+            </select>
+            <button class="btn btn-small btn-primary" type="submit">Add</button>
+          </form>
+        </details>
+        {% elif campaigns %}
+        <p class="hint">Already in every campaign.</p>
+        {% elif not has_campaigns %}
+        <p class="hint"><a href="/campaigns/new">Create a campaign</a> to add contacts to it.</p>
+        {% endif %}
+      </div>
+    </section>
+    <section class="drawer-section">
+      <h3 class="section-title">Details</h3>
+      <form class="form compact" hx-post="/contacts/{{ contact.id }}" hx-target="#drawer-body" data-warn-unsaved data-enter-nav>
+        {% include "contacts/_form_fields.html" %}
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit">Save changes</button>
+          {% include "contacts/_keys_hint.html" %}
+        </div>
+      </form>
+    </section>
+    {% include "contacts/_extra.html" %}
+    <section class="drawer-section danger-zone">
+      <button type="button" class="btn btn-danger-ghost btn-small" hx-post="/contacts/{{ contact.id }}/archive" hx-swap="none"
+              data-confirm="Delete {{ name }} from all contacts?{% if campaigns %} They'll also be removed from {{ campaigns | length }} campaign{{ 's' if campaigns | length > 1 }}.{% endif %} You can undo right after."
+              data-confirm-ok="Delete contact">{{ icon('trash', 14) }} Delete contact</button>
+    </section>
+  </div>
+</div>

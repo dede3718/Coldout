@@ -1,0 +1,20 @@
+{% for r in rows %}
+<tr class="clickable" tabindex="0" hx-get="/contacts/{{ r.contact.id }}/panel" hx-target="#drawer-body" hx-swap="innerHTML"
+    data-ctx-contact="{{ r.contact.id }}" data-ctx-name="{{ r.name }}" data-ctx-campaigns="{{ r.campaigns | length }}"
+    hx-trigger="click, keyup[key=='Enter']">
+  <td>
+    <span class="cell-main">{{ r.name }}</span>
+    <span class="cell-sub">{{ r.contact.email or "No email" }}</span>
+  </td>
+  <td>{{ r.company.name if r.company else "—" }}</td>
+  <td class="col-optional">{{ r.contact.role or "—" }}</td>
+  <td>
+    {% for camp, st, en in r.campaigns %}<span class="stage-pill" title="{{ st.name }}"><span class="dot c-{{ st.color }}"></span>{{ camp.name }}</span>{% else %}<span class="muted">—</span>{% endfor %}
+  </td>
+</tr>
+{% else %}
+<tr class="empty-row"><td colspan="4">
+  {% if total %}No contacts match your search.{% else %}No contacts yet. Open a campaign to import or add contacts.{% endif %}
+</td></tr>
+{% endfor %}
+{% if oob_count %}<template><span class="row-count muted" id="row-count" hx-swap-oob="true">{% include "contacts/_count.html" %}</span></template>{% endif %}

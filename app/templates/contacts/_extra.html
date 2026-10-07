@@ -1,0 +1,10 @@
+{% if contact.extra %}
+<section class="drawer-section">
+  <h3 class="section-title">Extra info <span class="label-hint">— from imports, also used by the AI</span></h3>
+  <dl class="extra-list">
+    {% for key, value in contact.extra.items() %}
+    <dt>{{ key }}</dt><dd>{{ value }}</dd>
+    {% endfor %}
+  </dl>
+</section>
+{% endif %}
