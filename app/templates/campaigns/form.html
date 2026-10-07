@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, field_error %}
+{% block title %}{{ campaign.name if campaign else "New campaign" }}{% endblock %}
+{% block content %}
+{% if campaign %}
+  {% include "campaigns/_header.html" %}
+{% else %}
+  <header class="page-head">
+    <div>
+      <a class="crumb" href="/campaigns">{{ icon('arrow-left', 14) }} Campaigns</a>
+      <h1>New campaign</h1>
+      <p class="muted">You can change all of this later.</p>
+    </div>
+  </header>
+{% endif %}
+
+<div class="settings-layout">
+  <form method="post" class="panel form" data-warn-unsaved
+        action="{{ '/campaigns/%d/settings' % campaign.id if campaign else '/campaigns' }}" novalidate>
+    {% if form.errors %}<div class="form-alert" role="alert">Please fix the highlighted fields.</div>{% endif %}
+
+    <div class="field">
+      <label for="name">Campaign name</label>
+      <input id="name" name="name" value="{{ form.name }}" maxlength="120" required
+             placeholder="e.g. Coffee value chain — research interviews"
+             {% if form.errors.name %}aria-invalid="true" aria-describedby="name-error"{% endif %}
+             {% if not campaign %}autofocus{% endif %}>
+      {{ field_error(form, 'name') }}
+    </div>
+
+    <fieldset class="fieldset">
+      <legend>The brief <span class="legend-hint">— what the AI uses to personalise every email</span></legend>
+      <div class="field">
+        <label for="about_me">Who you are</label>
+        <textarea id="about_me" name="about_me" rows="3"
+                  placeholder="e.g. Master's student in sustainable management at HEC Lausanne, writing a thesis on…">{{ form.about_me }}</textarea>
+      </div>
+      <div class="field">
+        <label for="the_ask">What you ask for</label>
+        <textarea id="the_ask" name="the_ask" rows="3"
+                  placeholder="e.g. A 30-minute video interview about how you source green coffee.">{{ form.the_ask }}</textarea>
+      </div>
+      <div class="field">
+        <label for="why_them">Why them / what they get out of it</label>
+        <textarea id="why_them" name="why_them" rows="3"
+                  placeholder="e.g. Their experience is central to the research; they receive the final report.">{{ form.why_them }}</textarea>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="tone">Tone</label>
+          <input id="tone" name="tone" value="{{ form.tone }}">
+        </div>
+        <div class="field">
+          <label for="language">Email language</label>
+          <input id="language" name="language" value="{{ form.language }}" list="languages">
+          <datalist id="languages"><option>English</option><option>French</option><option>German</option><option>Italian</option></datalist>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset class="fieldset">
+      <legend>Follow-ups &amp; AI</legend>
+      <div class="field-row">
+        <div class="field">
+          <label for="follow_up_days">Follow up after (days)</label>
+          <input id="follow_up_days" name="follow_up_days" type="number" min="1" max="60" value="{{ form.follow_up_days }}"
+                 {% if form.errors.follow_up_days %}aria-invalid="true"{% endif %}>
+          {{ field_error(form, 'follow_up_days') }}
+        </div>
+        <div class="field">
+          <label for="max_follow_ups">Max follow-ups</label>
+          <input id="max_follow_ups" name="max_follow_ups" type="number" min="0" max="5" value="{{ form.max_follow_ups }}"
+                 {% if form.errors.max_follow_ups %}aria-invalid="true"{% endif %}>
+          {{ field_error(form, 'max_follow_ups') }}
+        </div>
+      </div>
+      <div class="field">
+        <label for="model">Drafting model</label>
+        <select id="model" name="model">
+          {% for value, label in MODEL_CHOICES %}
+          <option value="{{ value }}" {% if value == form.model %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(form, 'model') }}
+      </div>
+    </fieldset>
+
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">{{ "Save changes" if campaign else "Create campaign" }}</button>
+      <a class="btn btn-ghost" href="{{ '/campaigns/%d' % campaign.id if campaign else '/campaigns' }}">Cancel</a>
+    </div>
+  </form>
+
+  {% if campaign %}
+  <div class="side-col">
+    <section class="panel">
+      <h2 class="panel-title">Pipeline stages</h2>
+      <p class="muted small">Drag to reorder. Click a name to rename it. {{ icon('lock', 12) }} stages are used by the automation and can't be deleted.</p>
+      {% include "campaigns/_stages.html" %}
+    </section>
+
+    {% if not campaign.archived_at %}
+    <section class="panel danger-zone">
+      <h2 class="panel-title">Archive campaign</h2>
+      <p class="muted small">Hides it from your list. Nothing is deleted; you can restore it any time.</p>
+      <form method="post" action="/campaigns/{{ campaign.id }}/archive"
+            data-confirm="Archive “{{ campaign.name }}”? You can restore it later from Archived." data-confirm-ok="Archive">
+        <button class="btn btn-danger-ghost">{{ icon('archive', 16) }} Archive</button>
+      </form>
+    </section>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

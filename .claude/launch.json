@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "coldout-preview",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set COLDOUT_DB_URL=sqlite:///data/preview.db&& python -m uvicorn app.main:app --host 127.0.0.1 --port 8421"],
+      "port": 8421
+    }
+  ]
+}

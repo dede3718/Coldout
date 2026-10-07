@@ -1,0 +1,38 @@
+{% from "_macros.html" import icon %}
+<div class="drawer-inner">
+  <header class="drawer-head">
+    <div class="avatar avatar-new">{{ icon('plus', 18) }}</div>
+    <div class="drawer-title">
+      <h2>Add contact</h2>
+      <p class="muted">to {{ campaign.name }}</p>
+    </div>
+    <button type="button" class="icon-btn icon-btn-plain" data-drawer-close aria-label="Close panel">✕</button>
+  </header>
+  <div class="drawer-scroll">
+    <form class="form compact drawer-section" hx-post="/campaigns/{{ campaign.id }}/contacts" hx-target="#drawer-body"
+          data-warn-unsaved data-enter-nav>
+      {% if duplicate %}
+      <div class="callout callout-info" role="alert">
+        <div>
+          <strong>{{ duplicate_name }}{% if duplicate_company %} ({{ duplicate_company }}){% endif %} is already in your contacts.</strong>
+          {% if duplicate_here %}
+          <p class="small">They're already in this campaign.</p>
+          <button type="button" class="btn btn-primary btn-small" hx-get="/enrollments/{{ duplicate_here.id }}/panel"
+                  hx-target="#drawer-body">Open {{ duplicate_name }}'s details</button>
+          {% else %}
+          {% if duplicate_campaigns %}<br><span class="small">In: {% for c, st, en in duplicate_campaigns %}{{ c.name }} ({{ st.name }}){{ ", " if not loop.last }}{% endfor %}</span>{% endif %}
+          <p class="small">Add the existing contact to this campaign instead? Empty fields will be filled with what you typed.</p>
+          <button class="btn btn-primary btn-small" name="use_existing" value="{{ duplicate.id }}">Use existing contact</button>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+      {% include "contacts/_form_fields.html" %}
+      <div class="form-actions">
+        <button class="btn {{ 'btn-ghost' if duplicate else 'btn-primary' }}" type="submit">{{ "Check again" if duplicate else "Add contact" }}</button>
+        <button type="button" class="btn btn-ghost" data-drawer-close>Cancel</button>
+        {% include "contacts/_keys_hint.html" %}
+      </div>
+    </form>
+  </div>
+</div>

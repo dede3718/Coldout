@@ -1,0 +1,3 @@
+<select name="sort" id="sort-select" aria-label="Sort" {% if oob %}hx-swap-oob="true"{% endif %}>
+  {% for key, (label, _) in sorts.items() %}<option value="{{ key }}" {% if key == sort %}selected{% endif %}>Sort: {{ label }}</option>{% endfor %}
+</select>

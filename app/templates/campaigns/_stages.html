@@ -1,0 +1,39 @@
+{% from "_macros.html" import icon %}
+<div id="stage-editor" class="stage-editor">
+  <ul class="stage-list" data-sortable data-reorder-url="/campaigns/{{ campaign.id }}/stages/reorder" data-target="#stage-editor">
+    {% for st in stages %}
+    <li class="stage-row" data-id="{{ st.id }}">
+      <span class="grip" title="Drag to reorder">{{ icon('grip', 16) }}</span>
+      <details class="color-picker">
+        <summary aria-label="Change colour of {{ st.name }}" title="Change colour"><span class="dot c-{{ st.color }}"></span></summary>
+        <div class="color-options">
+          {% for color in STAGE_COLORS %}
+          <button type="button" class="dot c-{{ color }} {% if color == st.color %}selected{% endif %}"
+                  aria-label="{{ color }}" hx-post="/stages/{{ st.id }}/update" hx-vals='{"color": "{{ color }}"}'
+                  hx-target="#stage-editor" hx-swap="outerHTML"></button>
+          {% endfor %}
+        </div>
+      </details>
+      <input class="stage-name" name="name" value="{{ st.name }}" maxlength="60" aria-label="Stage name"
+             hx-post="/stages/{{ st.id }}/update" hx-trigger="change" hx-target="#stage-editor" hx-swap="outerHTML">
+      <span class="stage-kind kind-{{ st.kind }}">{{ {"open": "Open", "won": "Won", "lost": "Lost"}[st.kind] }}</span>
+      {% if st.system_role %}
+        <span class="stage-lock" title="{{ role_labels[st.system_role] }}">{{ icon('lock', 14) }}</span>
+      {% else %}
+        <button type="button" class="icon-btn" aria-label="Delete {{ st.name }}"
+                hx-post="/stages/{{ st.id }}/delete" hx-target="#stage-editor" hx-swap="outerHTML"
+                data-confirm="Delete the stage “{{ st.name }}”?" data-confirm-ok="Delete">{{ icon('trash', 16) }}</button>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  <form class="stage-add" hx-post="/campaigns/{{ campaign.id }}/stages" hx-target="#stage-editor" hx-swap="outerHTML">
+    <input name="name" placeholder="New stage name" maxlength="60" aria-label="New stage name" required>
+    <select name="kind" aria-label="Stage type">
+      <option value="open">Open</option>
+      <option value="won">Won</option>
+      <option value="lost">Lost</option>
+    </select>
+    <button class="btn btn-small btn-secondary">{{ icon('plus', 14) }} Add</button>
+  </form>
+</div>

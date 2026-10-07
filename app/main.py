@@ -1,0 +1,67 @@
+"""Coldout — FastAPI application factory."""
+import os
+from contextlib import asynccontextmanager
+from urllib.parse import urlparse
+
+from fastapi import FastAPI, Request
+from fastapi.responses import PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.engine import Engine
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.config import BASE_DIR, DB_URL
+from app.db import make_engine, run_migrations
+from app.routes import campaigns, contacts, imports, sync
+from app.services import mail_sync
+from app.services.outlook import OutlookComSource
+from app.web import render, update_pending
+
+
+def create_app(engine: Engine | None = None, migrate: bool = True, background: bool | None = None,
+               mail_source_factory=OutlookComSource) -> FastAPI:
+    background = migrate if background is None else background  # tests: no background threads
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if migrate:
+            url = _app.state.engine.url.render_as_string(hide_password=False)
+            run_migrations(url)
+        stop = mail_sync.start_background(_app.state.engine, mail_source_factory) if background else None
+        yield
+        if stop is not None:
+            stop.set()
+
+    app = FastAPI(title="Coldout", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.state.engine = engine or make_engine(DB_URL)
+    app.state.mail_source_factory = mail_source_factory
+    app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
+    app.include_router(campaigns.router)
+    app.include_router(contacts.router)
+    app.include_router(imports.router)
+    app.include_router(sync.router)
+
+    @app.get("/healthz")
+    def healthz():
+        """Lets the launcher (run.py) tell whether a running Coldout is outdated and replace it."""
+        return {"app": "coldout", "pid": os.getpid(), "update_pending": update_pending(force=True)}
+
+    @app.middleware("http")
+    async def same_origin_only(request: Request, call_next):
+        # Blocks other websites open in your browser from posting to this local app.
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            origin = request.headers.get("origin")
+            if origin and urlparse(origin).netloc != request.headers.get("host"):
+                return PlainTextResponse("Cross-site request blocked", status_code=403)
+        return await call_next(request)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException):
+        if request.headers.get("hx-request"):
+            return PlainTextResponse(str(exc.detail), status_code=exc.status_code)
+        return render(request, "error.html", {"status": exc.status_code, "detail": exc.detail},
+                      status_code=exc.status_code)
+
+    return app
+
+
+app = create_app()

@@ -1,0 +1,10 @@
+fastapi>=0.141
+uvicorn>=0.30
+sqlmodel>=0.0.48
+alembic>=1.20
+jinja2>=3.1
+python-multipart>=0.0.20
+python-dotenv>=1.0
+anthropic
+pytest>=9
+httpx

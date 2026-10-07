@@ -1,0 +1,74 @@
+{% from "_macros.html" import icon %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Coldout{% endblock %} · Coldout</title>
+  <script>
+    // Apply the saved theme before first paint to avoid a flash.
+    try { const t = localStorage.getItem("coldout-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f5bd5'/%3E%3Ctext x='16' y='22' font-family='Segoe UI,sans-serif' font-size='18' font-weight='700' fill='white' text-anchor='middle'%3EC%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="{{ static_url('app.css') }}">
+  <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" defer></script>
+  <script src="{{ static_url('app.js') }}" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="/campaigns">
+        <span class="brand-mark">C</span><span class="brand-name">Coldout</span>
+      </a>
+      <nav class="nav">
+        <a href="/campaigns" class="nav-link {% if nav == 'campaigns' %}active{% endif %}">
+          {{ icon('campaigns') }}<span>Campaigns</span>
+        </a>
+        <a href="/contacts" class="nav-link {% if nav == 'contacts' %}active{% endif %}">
+          {{ icon('users') }}<span>All contacts</span>
+        </a>
+        <a href="/sync" class="nav-link {% if nav == 'sync' %}active{% endif %}">
+          {{ icon('restore') }}<span>Outlook sync</span>
+          {% if sync_settings().enabled %}<span class="sync-dot" title="Connected"></span>{% endif %}
+        </a>
+      </nav>
+      <div class="sidebar-foot">
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle dark mode">
+          <span class="when-light">{{ icon('moon', 16) }} Dark mode</span>
+          <span class="when-dark">{{ icon('sun', 16) }} Light mode</span>
+        </button>
+      </div>
+    </aside>
+    <main class="main">
+      {% if update_pending() %}
+      <div class="update-banner" role="status">
+        <strong>Coldout has been updated.</strong> Close its console window and reopen Coldout from the Desktop
+        shortcut to use the new version. Your data is safe either way.
+      </div>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  {# Non-modal on purpose: the list stays clickable so you can go from one contact to the next. #}
+  <aside class="drawer" id="drawer" role="complementary" aria-label="Contact details" aria-hidden="true">
+    <div id="drawer-body"></div>
+  </aside>
+
+  <div class="context-menu" id="context-menu" role="menu" hidden></div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  {% if flash %}<script type="application/json" id="flash-data">{{ flash | tojson }}</script>{% endif %}
+
+  <dialog class="confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-title">
+    <div class="confirm-body">
+      <h2 class="confirm-title" id="confirm-title">Are you sure?</h2>
+      <p class="confirm-text"></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-ghost confirm-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger confirm-ok">Confirm</button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

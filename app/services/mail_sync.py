@@ -1,0 +1,391 @@
+"""Outlook sync: emails you send and replies you receive move contacts through the pipeline.
+Plain code, no AI: matching is by exact address against contact emails.
+
+Sent (To/Cc a contact):
+- waiting in "To contact"           -> "Contacted", dated when the email was sent
+- in "Follow-up due"                -> back to "Contacted", one follow-up counted
+- already "Contacted", 24h+ later   -> one follow-up counted, contact date updated
+Received (from a contact):
+- waiting (To contact / Contacted / Follow-up due) -> "Replied"
+- automatic replies (out of office) -> recorded, nobody moves
+Both:
+- any other stage (Replied, Accepted, ...) -> nothing moves; the email is just recorded
+- waiting in several campaigns      -> not guessed: listed on the sync page for Dany to decide
+- email older than the campaign membership -> ignored
+"""
+import json
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from sqlmodel import Session, select
+
+from app.config import SETTINGS_FILE as _SETTINGS_FILE
+from app.models import Campaign, Contact, Enrollment, MailEvent, Message, Stage, utcnow
+from app.services import pipeline
+from app.services.contacts import display_name
+from app.services.outlook import ReceivedEmail
+
+SETTINGS_FILE = _SETTINGS_FILE  # tests and previews point this elsewhere
+OVERLAP = timedelta(days=2)       # re-scan a little before the last sync, in case Outlook was offline
+FOLLOW_UP_GAP = timedelta(hours=24)
+AUTO_INTERVAL = timedelta(minutes=10)
+WAITING_ROLES = ("new", "contacted", "follow_up")
+_lock = threading.Lock()
+
+
+# ---- Settings (small JSON file; per-machine, not per-campaign) --------------------------------
+
+DEFAULTS = {"enabled": False, "auto": True, "lookback_days": 14, "cursor": None, "cursor_in": None,
+            "last_sync": None,
+            "last_error": None, "last_report": None, "accounts": []}
+
+
+def load_settings() -> dict:
+    try:
+        data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).get("outlook_sync", {})
+    except (OSError, ValueError):
+        data = {}
+    return {**DEFAULTS, **data}
+
+
+def save_settings(values: dict) -> dict:
+    current = load_settings()
+    current.update(values)
+    SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        everything = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        everything = {}
+    everything["outlook_sync"] = current
+    tmp = SETTINGS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(everything, indent=2), encoding="utf-8")
+    tmp.replace(SETTINGS_FILE)  # atomic: never leaves a half-written file
+    return current
+
+
+def _parse(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value else None
+
+
+# ---- The sync -----------------------------------------------------------------------------------
+
+@dataclass
+class SyncReport:
+    scanned: int = 0
+    moved: int = 0
+    follow_ups: int = 0
+    replies: int = 0
+    auto_replies: int = 0
+    recorded: int = 0
+    needs_review: int = 0
+    skipped_old: int = 0
+    names: list[str] = field(default_factory=list)
+    outlook_just_started: bool = False
+
+    def summary(self) -> str:
+        note = (" Outlook was just started, so your latest emails may only show up on the next sync."
+                if self.outlook_just_started else "")
+        if not (self.moved or self.follow_ups or self.replies or self.auto_replies
+                or self.recorded or self.needs_review):
+            plural = "s" if self.scanned != 1 else ""
+            return f"Checked {self.scanned} email{plural}: nothing new for your contacts.{note}"
+        parts = []
+        if self.moved:
+            parts.append(f"{self.moved} moved to Contacted")
+        if self.follow_ups:
+            parts.append(f"{self.follow_ups} follow-up{'s' if self.follow_ups != 1 else ''} counted")
+        if self.replies:
+            parts.append(f"{self.replies} repl{'ies' if self.replies != 1 else 'y'} received")
+        if self.auto_replies:
+            parts.append(f"{self.auto_replies} automatic repl{'ies' if self.auto_replies != 1 else 'y'} ignored")
+        if self.recorded:
+            parts.append(f"{self.recorded} recorded")
+        if self.needs_review:
+            parts.append(f"{self.needs_review} need{'s' if self.needs_review == 1 else ''} your decision")
+        return "Outlook sync: " + ", ".join(parts) + "." + note
+
+
+def _candidates(session: Session, contact: Contact, at: datetime) -> tuple[list, list, int]:
+    """(waiting enrollments, other active enrollments, how many were too new for this email)."""
+    waiting, other, too_new = [], [], 0
+    rows = session.exec(
+        select(Enrollment, Stage).join(Stage, Stage.id == Enrollment.stage_id)
+        .join(Campaign, Campaign.id == Enrollment.campaign_id)
+        .where(Enrollment.contact_id == contact.id, Enrollment.archived_at.is_(None),
+               Campaign.archived_at.is_(None))
+    )
+    for enrollment, stage in rows:
+        if at < enrollment.created_at:
+            too_new += 1
+        elif stage.system_role in WAITING_ROLES:
+            waiting.append((enrollment, stage))
+        else:
+            other.append((enrollment, stage))
+    return waiting, other, too_new
+
+
+def _record_message(session: Session, enrollment: Enrollment, direction: str, subject: str,
+                    at: datetime, key: str) -> None:
+    if session.exec(select(Message).where(Message.external_id == key)).first() is None:
+        session.add(Message(enrollment_id=enrollment.id, direction=direction,
+                            status="sent" if direction == "out" else "received",
+                            subject=subject, sent_at=at, external_id=key))
+
+
+def apply_sent(session: Session, enrollment: Enrollment, stage: Stage, subject: str,
+               at: datetime, key: str) -> tuple[str, str]:
+    """Apply one sent email to one campaign membership.
+
+    Returns (outcome, action): outcome is "moved", "follow_up" or "recorded"; action is plain words.
+    """
+    outcome = "recorded"
+    if stage.system_role in ("new", "follow_up"):
+        if stage.system_role == "follow_up" and enrollment.last_contacted_at and at <= enrollment.last_contacted_at:
+            action = "older than the last contact — recorded only"
+        else:
+            target = pipeline.role_stage(session, enrollment.campaign_id, "contacted")
+            pipeline.move_enrollments(session, [enrollment], target.id, source="sync", now=at)
+            if stage.system_role == "new":
+                outcome, action = "moved", "moved to Contacted"
+            else:
+                outcome, action = "follow_up", "follow-up sent — moved back to Contacted"
+    elif stage.system_role == "contacted":
+        last = enrollment.last_contacted_at
+        if last is None or at - last >= FOLLOW_UP_GAP:
+            if last is not None:
+                enrollment.follow_up_count += 1
+                outcome = "follow_up"
+            enrollment.last_contacted_at = at
+            session.add(enrollment)
+            action = "follow-up counted" if last is not None else "contact date recorded"
+        else:
+            action = "recorded (same day as the last email)"
+    else:
+        action = f"recorded (already in “{stage.name}”)"
+    _record_message(session, enrollment, "out", subject, at, key)
+    session.commit()
+    return outcome, action
+
+
+def apply_reply(session: Session, enrollment: Enrollment, stage: Stage, subject: str,
+                at: datetime, key: str) -> tuple[str, str]:
+    """Apply one received reply: waiting contacts move to Replied; others just get it recorded."""
+    if stage.system_role in WAITING_ROLES:
+        target = pipeline.role_stage(session, enrollment.campaign_id, "replied")
+        pipeline.move_enrollments(session, [enrollment], target.id, source="sync", now=at)
+        outcome, action = "replied", "moved to Replied"
+    else:
+        outcome, action = "recorded", f"reply recorded (already in “{stage.name}”)"
+    _record_message(session, enrollment, "in", subject, at, key)
+    session.commit()
+    return outcome, action
+
+
+APPLY = {"out": apply_sent, "in": apply_reply}
+
+
+def _count(report: SyncReport, outcome: str) -> None:
+    if outcome == "moved":
+        report.moved += 1
+    elif outcome == "follow_up":
+        report.follow_ups += 1
+    elif outcome == "replied":
+        report.replies += 1
+    else:
+        report.recorded += 1
+
+
+def _events(emails):
+    """Normalise sent and received emails into (time, direction, email, addresses), oldest first."""
+    events = []
+    for email in emails:
+        if isinstance(email, ReceivedEmail):
+            events.append((email.received_at, "in", email, [email.sender]))
+        else:
+            events.append((email.sent_at, "out", email, list(dict.fromkeys(email.recipients))))
+    return sorted(events, key=lambda e: (e[0], e[1] == "in"))  # same second: sent before reply
+
+
+def sync_emails(session: Session, emails, report: SyncReport | None = None) -> SyncReport:
+    """Process sent and received emails together, oldest first. Safe to repeat with overlapping batches."""
+    report = report or SyncReport()
+    contacts = {c.email: c for c in session.exec(select(Contact).where(Contact.archived_at.is_(None))) if c.email}
+    for at, direction, email, addresses in _events(emails):
+        report.scanned += 1
+        for address in addresses:
+            contact = contacts.get(address)
+            if contact is None:
+                continue  # not a contact: nothing about this email is stored
+            key = f"{direction}:{email.external_id}|{contact.id}"
+            if session.exec(select(MailEvent).where(MailEvent.external_id == key)).first():
+                continue  # already handled in an earlier sync
+            record = MailEvent(external_id=key, contact_id=contact.id, direction=direction, mail_at=at,
+                               subject=email.subject[:300], status="no_action")
+            if direction == "in" and email.auto_reply:
+                record.status = "auto_reply"
+                record.action = "automatic reply (e.g. out of office) — nobody moved"
+                report.auto_replies += 1
+                session.add(record)
+                session.commit()
+                continue
+            waiting, other, too_new = _candidates(session, contact, at)
+            if len(waiting) == 1:
+                enrollment, stage = waiting[0]
+                outcome, record.action = APPLY[direction](
+                    session, enrollment, stage, email.subject, at, f"{direction}:{email.external_id}|e{enrollment.id}")
+                record.enrollment_id, record.status = enrollment.id, "applied"
+                _count(report, outcome)
+                report.names.append(display_name(contact))
+            elif len(waiting) > 1:
+                record.status = "needs_review"
+                record.candidates = [e.id for e, _ in waiting]
+                record.action = ("waiting in several campaigns — which one was this reply about?"
+                                 if direction == "in" else
+                                 "waiting in several campaigns — which one was this email for?")
+                report.needs_review += 1
+            elif other:
+                enrollment, stage = other[0]
+                _, record.action = APPLY[direction](
+                    session, enrollment, stage, email.subject, at, f"{direction}:{email.external_id}|e{enrollment.id}")
+                record.enrollment_id, record.status = enrollment.id, "applied"
+                report.recorded += 1
+            else:
+                verb = "received" if direction == "in" else "sent"
+                record.action = (f"{verb} before they joined the campaign — ignored" if too_new
+                                 else "not in any active campaign")
+                report.skipped_old += bool(too_new)
+            session.add(record)
+            session.commit()
+    return report
+
+
+def resolve_review(session: Session, event: MailEvent, enrollment_id: int | None) -> str:
+    """Dany picked the campaign an ambiguous email belonged to (or None = not campaign-related)."""
+    if enrollment_id is None or enrollment_id not in event.candidates:
+        event.status, event.action = "ignored", "marked as not related to a campaign"
+    else:
+        enrollment = session.get(Enrollment, enrollment_id)
+        stage = session.get(Stage, enrollment.stage_id)
+        message_id = event.external_id.split(":", 1)[1].rsplit("|", 1)[0]
+        _, event.action = APPLY[event.direction](session, enrollment, stage, event.subject, event.mail_at,
+                                                 f"{event.direction}:{message_id}|e{enrollment.id}")
+        event.enrollment_id, event.status = enrollment_id, "resolved"
+    session.add(event)
+    session.commit()
+    return event.action
+
+
+def run_sync(session: Session, source_factory, now: datetime | None = None) -> SyncReport:
+    """One full sync from Outlook (Sent Items + Inbox). source_factory() returns a MailSource."""
+    if not _lock.acquire(blocking=False):
+        raise RuntimeError("A sync is already running.")
+    try:
+        settings = load_settings()
+        now = now or utcnow()
+        first_window = now - timedelta(days=settings["lookback_days"])
+        cursor_out, cursor_in = _parse(settings["cursor"]), _parse(settings["cursor_in"])
+        since_out = cursor_out - OVERLAP if cursor_out else first_window
+        since_in = cursor_in - OVERLAP if cursor_in else first_window
+        try:
+            with source_factory() as source:
+                accounts = source.accounts()
+                sent = list(source.sent_since(since_out))
+                received = list(source.received_since(since_in))
+                just_started = getattr(source, "started_now", False)
+        except Exception as e:
+            save_settings({"last_error": str(e), "last_sync": now.isoformat()})
+            raise
+        report = sync_emails(session, sent + received)
+        report.outlook_just_started = just_started
+        newest_out = max((e.sent_at for e in sent), default=cursor_out or since_out)
+        newest_in = max((e.received_at for e in received), default=cursor_in or since_in)
+        save_settings({"cursor": max(newest_out, cursor_out or newest_out).isoformat(),
+                       "cursor_in": max(newest_in, cursor_in or newest_in).isoformat(),
+                       "last_sync": now.isoformat(), "last_error": None,
+                       "last_report": report.summary(), "accounts": accounts})
+        return report
+    finally:
+        _lock.release()
+
+
+def is_running() -> bool:
+    return _lock.locked()
+
+
+# ---- Background auto-sync -----------------------------------------------------------------------
+
+class _Borrowed:
+    """Lends the kept-open Outlook connection to run_sync without closing it afterwards."""
+
+    def __init__(self, source, started_now: bool):
+        self.source, self.started_now = source, started_now
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        pass
+
+    def accounts(self):
+        return self.source.accounts()
+
+    def sent_since(self, since):
+        return self.source.sent_since(since)
+
+    def received_since(self, since):
+        return self.source.received_since(since)
+
+
+def start_background(engine, source_factory, check_every: float = 60.0,
+                     first_check: float = 5.0) -> threading.Event:
+    """While sync is on: keep Outlook open (so it keeps downloading new mail) and auto-sync
+    every 10 minutes. Background Outlook quits when nothing holds it, and then never catches up.
+    """
+    stop = threading.Event()
+
+    def loop():
+        keeper, opened_at = None, 0.0
+        wait = first_check
+        while not stop.wait(wait):
+            wait = check_every
+            settings = load_settings()
+            if not settings["enabled"]:
+                if keeper is not None:
+                    keeper.close()
+                    keeper = None
+                continue
+            if keeper is None:
+                try:
+                    keeper, opened_at = source_factory(), time.monotonic()
+                except Exception as e:
+                    save_settings({"last_error": str(e)})
+                    continue
+            last = _parse(settings["last_sync"])
+            if not settings["auto"] or is_running() or (last and utcnow() - last < AUTO_INTERVAL):
+                continue
+            just_opened = getattr(keeper, "started_now", False) and time.monotonic() - opened_at < 90
+            try:
+                with Session(engine) as session:
+                    run_sync(session, lambda: _Borrowed(keeper, just_opened))
+            except Exception:
+                try:  # Outlook may have been closed: reconnect next time
+                    keeper.close()
+                except Exception:
+                    pass
+                keeper = None
+        if keeper is not None:
+            keeper.close()
+
+    threading.Thread(target=loop, name="outlook-auto-sync", daemon=True).start()
+    return stop
+
+
+def pending_reviews(session: Session) -> list[MailEvent]:
+    return list(session.exec(select(MailEvent).where(MailEvent.status == "needs_review").order_by(MailEvent.mail_at)))
+
+
+def recent_activity(session: Session, limit: int = 30) -> list[MailEvent]:
+    return list(session.exec(select(MailEvent).order_by(MailEvent.mail_at.desc(), MailEvent.id.desc()).limit(limit)))
+

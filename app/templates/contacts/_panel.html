@@ -1,0 +1,89 @@
+{% from "_macros.html" import icon %}
+{# Side panel for one contact inside a campaign #}
+<div class="drawer-inner" id="contact-panel" data-contact-id="{{ contact.id }}"
+     data-refresh-url="/enrollments/{{ enrollment.id }}/panel">
+  <header class="drawer-head">
+    <div class="avatar">{{ (name[:1] or "?") | upper }}</div>
+    <div class="drawer-title">
+      <h2>{{ name }}</h2>
+      <p class="muted">{{ company.name if company else "No company" }}{% if contact.role %} · {{ contact.role }}{% endif %}</p>
+    </div>
+    <button type="button" class="icon-btn icon-btn-plain" data-drawer-close aria-label="Close panel">✕</button>
+  </header>
+
+  <div class="drawer-scroll">
+    <section class="drawer-section stage-picker">
+      <label for="stage-select" class="section-title">Stage</label>
+      <div class="stage-select-wrap">
+        <span class="dot c-{{ (stages | selectattr('id', 'equalto', enrollment.stage_id) | first).color }}"></span>
+        <select id="stage-select" name="stage_id" hx-post="/enrollments/{{ enrollment.id }}/stage"
+                hx-trigger="change" hx-target="#drawer-body">
+          {% for st in stages %}
+          <option value="{{ st.id }}" {% if st.id == enrollment.stage_id %}selected{% endif %}>{{ st.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <p class="hint">In this stage since {{ enrollment.stage_entered_at | timeago }}.
+        {% if status.contacted_at %}Last contacted {{ status.contacted_at | timeago }}{% if status.follow_ups %}, {{ status.follow_ups }} of {{ status.max_follow_ups }} follow-up{{ "s" if status.max_follow_ups != 1 }} sent{% endif %}.{% endif %}
+        {% if status.exhausted %}<br><strong>No reply after all follow-ups</strong> — consider moving them to Declined.{% endif %}
+      </p>
+    </section>
+
+    {% if contact.email or contact.linkedin or (company and company.website) %}
+    <section class="drawer-section quick-links">
+      {% if contact.email %}<a href="mailto:{{ contact.email }}" class="chip">✉ {{ contact.email }}</a>{% endif %}
+      {% if contact.linkedin %}<a href="{{ contact.linkedin }}" target="_blank" rel="noopener" class="chip">in LinkedIn ↗</a>{% endif %}
+      {% if company and company.website %}<a href="{{ company.website }}" target="_blank" rel="noopener" class="chip">🌐 Website ↗</a>{% endif %}
+    </section>
+    {% endif %}
+
+    <section class="drawer-section">
+      <h3 class="section-title">Details</h3>
+      <form class="form compact" hx-post="/enrollments/{{ enrollment.id }}/contact" hx-target="#drawer-body"
+            data-warn-unsaved data-enter-nav>
+        {% include "contacts/_form_fields.html" %}
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit">Save changes</button>
+          {% include "contacts/_keys_hint.html" %}
+        </div>
+      </form>
+    </section>
+
+    {% include "contacts/_extra.html" %}
+
+    {% if other_campaigns %}
+    <section class="drawer-section">
+      <h3 class="section-title">Also in</h3>
+      <ul class="plain-list">
+        {% for camp, st, en in other_campaigns %}
+        <li><a href="/campaigns/{{ camp.id }}">{{ camp.name }}</a> <span class="dot c-{{ st.color }}"></span> {{ st.name }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    <section class="drawer-section">
+      <h3 class="section-title">History</h3>
+      <ol class="timeline">
+        {% for ev in history %}
+        <li>
+          <span class="dot c-{{ ev.to.color if ev.to else 'slate' }}"></span>
+          <div>
+            <span class="timeline-text">{{ ev.text }}</span>
+            <span class="timeline-meta" title="{{ ev.at | localtime('%d %b %Y %H:%M') }}">{{ ev.by }} · {{ ev.at | timeago }}</span>
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    <section class="drawer-section danger-zone danger-actions">
+      <button type="button" class="btn btn-danger-ghost btn-small" hx-post="/enrollments/{{ enrollment.id }}/remove"
+              hx-swap="none" data-confirm="Remove {{ name }} from “{{ campaign.name }}”? The contact stays in All contacts."
+              data-confirm-ok="Remove">{{ icon('archive', 14) }} Remove from campaign</button>
+      <button type="button" class="btn btn-danger-ghost btn-small" hx-post="/contacts/{{ contact.id }}/archive"
+              hx-swap="none" data-confirm="Delete {{ name }} from all contacts?{% if other_campaigns %} They'll also be removed from {{ other_campaigns | length }} other campaign{{ 's' if other_campaigns | length > 1 }}.{% endif %} You can undo right after."
+              data-confirm-ok="Delete contact">{{ icon('trash', 14) }} Delete contact</button>
+    </section>
+  </div>
+</div>

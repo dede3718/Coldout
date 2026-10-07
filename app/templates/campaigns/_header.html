@@ -1,0 +1,27 @@
+{% from "_macros.html" import icon %}
+<header class="page-head campaign-head">
+  <div>
+    <a class="crumb" href="/campaigns">{{ icon('arrow-left', 14) }} Campaigns</a>
+    <h1>{{ campaign.name }}{% if campaign.archived_at %} <span class="badge">Archived</span>{% endif %}</h1>
+  </div>
+  <div class="page-actions">
+    {% if campaign.archived_at %}
+    <form method="post" action="/campaigns/{{ campaign.id }}/restore">
+      <button class="btn btn-primary">{{ icon('restore', 16) }} Restore campaign</button>
+    </form>
+    {% elif tab != 'settings' %}
+    {% if sync_settings().enabled %}
+    <button type="button" class="btn btn-ghost" hx-post="/sync/run" hx-swap="none" hx-disabled-elt="this">{{ icon('restore', 16) }} Sync Outlook</button>
+    {% endif %}
+    <a class="btn btn-ghost" href="/campaigns/{{ campaign.id }}/import">{{ icon('upload', 16) }} Import CSV</a>
+    <button type="button" class="btn btn-primary" data-shortcut="a"
+            hx-get="/campaigns/{{ campaign.id }}/contacts/new" hx-target="#drawer-body" hx-swap="innerHTML">
+      {{ icon('plus', 16) }} Add contact <kbd>A</kbd>
+    </button>
+    {% endif %}
+  </div>
+</header>
+<nav class="tabs" aria-label="Campaign sections">
+  <a href="/campaigns/{{ campaign.id }}" class="tab {% if tab == 'contacts' %}active{% endif %}">{{ icon('users', 16) }} Contacts</a>
+  <a href="/campaigns/{{ campaign.id }}/settings" class="tab {% if tab == 'settings' %}active{% endif %}">{{ icon('settings', 16) }} Brief &amp; settings</a>
+</nav>

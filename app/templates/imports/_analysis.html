@@ -1,0 +1,73 @@
+{% from "_macros.html" import icon %}
+<div id="analysis" class="analysis">
+  {% if analysis.errors %}
+  <section class="panel">
+    <div class="form-alert" role="alert">
+      {% for e in analysis.errors %}<p>{{ e }}</p>{% endfor %}
+    </div>
+  </section>
+  {% else %}
+  <section class="panel">
+    <h2 class="panel-title">What will happen</h2>
+    <p class="muted small">{{ analysis.rows | length }} rows in the file → {{ analysis.importable }} will be imported{% if analysis.problems %}, {{ analysis.problems | length }} skipped{% endif %}.</p>
+    <div class="stat-grid">
+      <div class="stat"><span class="stat-num">{{ analysis.count('new') }}</span><span class="stat-label">new contacts</span></div>
+      <div class="stat"><span class="stat-num">{{ analysis.count('existing') }}</span><span class="stat-label">already in your contacts</span></div>
+      <div class="stat {% if analysis.problems %}stat-warn{% endif %}"><span class="stat-num">{{ analysis.problems | length }}</span><span class="stat-label">rows skipped</span></div>
+    </div>
+    {% if analysis.already_enrolled %}
+    <p class="hint">{{ analysis.already_enrolled }} of the existing contacts are already in this campaign; they won't be added twice.</p>
+    {% endif %}
+
+    {% if analysis.count('existing') %}
+    <fieldset class="fieldset strategy">
+      <legend>For contacts you already have</legend>
+      {% for key, label in strategies.items() %}
+      <label class="radio"><input type="radio" name="strategy" value="{{ key }}" {% if key == strategy %}checked{% endif %}> {{ label }}</label>
+      {% endfor %}
+    </fieldset>
+    {% else %}
+    <input type="hidden" name="strategy" value="{{ strategy }}">
+    {% endif %}
+
+    {% if analysis.problems %}
+    <details class="problems">
+      <summary>{{ analysis.problems | length }} row{{ "s" if analysis.problems | length != 1 }} will be skipped — show why</summary>
+      <ul>
+        {% for p in analysis.problems[:50] %}
+        <li><strong>Line {{ p.line }}</strong>{% if p.values.get('first_name') or p.values.get('email') %} ({{ p.values.get('first_name', '') }} {{ p.values.get('last_name', '') }} {{ p.values.get('email', '') }}){% endif %}: {{ p.reason }}</li>
+        {% endfor %}
+        {% if analysis.problems | length > 50 %}<li class="muted">… and {{ analysis.problems | length - 50 }} more</li>{% endif %}
+      </ul>
+    </details>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <h2 class="panel-title">Preview <span class="label-hint">— first {{ preview | length }} rows as Coldout reads them</span></h2>
+    <div class="table-wrap">
+      <table class="data-table preview-table">
+        <thead><tr><th>Name</th><th>Email</th><th>Company</th><th>Role</th><th>Extra info</th></tr></thead>
+        <tbody>
+          {% for values, extra in preview %}
+          <tr>
+            <td>{{ values.get('first_name', '') }} {{ values.get('last_name', '') }}</td>
+            <td>{{ values.get('email', '—') }}</td>
+            <td>{{ values.get('company', '—') }}</td>
+            <td>{{ values.get('role', '—') }}</td>
+            <td class="small muted">{% for k, v in extra.items() %}{{ k }}: {{ v | truncate(30) }}{{ "; " if not loop.last }}{% else %}—{% endfor %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+
+  <div class="form-actions sticky-actions">
+    <button class="btn btn-primary" type="submit" {% if analysis.errors or not analysis.importable %}disabled{% endif %}>
+      {{ icon('upload', 16) }} Import {{ analysis.importable }} contact{{ "s" if analysis.importable != 1 }}
+    </button>
+    <a class="btn btn-ghost" href="/campaigns/{{ campaign.id }}">Cancel</a>
+  </div>
+</div>

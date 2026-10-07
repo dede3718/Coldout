@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Import contacts{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <a class="crumb" href="/campaigns/{{ campaign.id }}">{{ icon('arrow-left', 14) }} {{ campaign.name }}</a>
+    <h1>Import contacts</h1>
+    <p class="muted">Step 1 of 2 — choose a CSV file. Next you'll check how its columns are read before anything is saved.</p>
+  </div>
+</header>
+
+<div class="import-layout">
+  <form method="post" enctype="multipart/form-data" class="panel" id="upload-form" data-submit-once>
+    {% if error %}<div class="form-alert" role="alert">{{ error }}</div>{% endif %}
+    <label class="dropzone" for="file" data-dropzone>
+      {{ icon('upload', 32) }}
+      <strong>Drop a CSV file here</strong>
+      <span class="muted">or click to choose one</span>
+      <span class="dropzone-file muted small" data-filename></span>
+      <input id="file" name="file" type="file" accept=".csv,.txt,text/csv" required>
+    </label>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">Continue</button>
+      <a class="btn btn-ghost" href="/campaigns/{{ campaign.id }}">Cancel</a>
+    </div>
+  </form>
+
+  <aside class="panel tips">
+    <h2 class="panel-title">Tips</h2>
+    <ul>
+      <li>The first row must contain column names (e.g. <em>First name, Email, Company</em>). French and German names work too (<em>Prénom, Société, Poste…</em>).</li>
+      <li>From Excel: <strong>File → Save as → “CSV UTF-8”</strong>. Regular “CSV” with semicolons works too.</li>
+      <li>Columns Coldout doesn't know are kept as <em>extra info</em> — the AI uses them to personalise emails.</li>
+      <li>People already in your contacts (same email, or same name at the same company) are recognised, not duplicated.</li>
+    </ul>
+  </aside>
+</div>
+{% endblock %}
