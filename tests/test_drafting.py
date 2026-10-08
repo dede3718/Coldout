@@ -301,3 +301,27 @@ def test_open_in_new_outlook_via_mail_link(client, session, campaign, compose, m
     assert draft.status == "approved" and (draft.subject, draft.body) == ("Final", "Final text")
     assert compose.opened == []  # classic Outlook not involved
     assert "Used — waiting for it to be sent" in r.text and events(r)["toast"]["kind"] == "success"
+
+
+@pytest.mark.parametrize("role", ["replied", "won", "lost"])
+def test_after_a_reply_coldout_points_to_outlook_instead_of_drafting(client, session, campaign, writer, monkeypatch, role):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-000000000000000000000")
+    _, enrollment = add(session, campaign)
+    pipeline.move_enrollments(session, [enrollment], pipeline.role_stage(session, campaign.id, role).id)
+    session.commit()
+    html = client.get(f"/enrollments/{enrollment.id}/panel").text
+    assert "Answer from their email in Outlook" in html and 'href="mailto:ana@roastery.example"' in html
+    assert "Draft email" not in html and "Draft follow-up" not in html
+    r = client.post(f"/enrollments/{enrollment.id}/draft")  # e.g. from a panel left open since before
+    assert events(r)["toast"]["kind"] == "error" and writer.calls == []
+    assert session.exec(select(Message)).all() == []
+
+
+def test_existing_draft_stays_usable_after_a_reply_but_cannot_be_rewritten(client, session, campaign, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-000000000000000000000")
+    _, enrollment = add(session, campaign)
+    client.post(f"/enrollments/{enrollment.id}/draft")
+    pipeline.move_enrollments(session, [enrollment], pipeline.role_stage(session, campaign.id, "replied").id)
+    session.commit()
+    html = client.get(f"/enrollments/{enrollment.id}/panel").text
+    assert "Open in Outlook" in html and "Discard" in html and "Rewrite with Claude" not in html

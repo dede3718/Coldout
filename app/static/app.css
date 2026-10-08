@@ -467,3 +467,4 @@ tr.is-ignored .map-header, tr.is-ignored .map-samples { opacity: .45; text-decor
   background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .key-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .key-status code { background: var(--bg); padding: 2px 6px; border-radius: 4px; }
+.conversation-note p { margin: 0 0 10px; color: var(--text-muted); }

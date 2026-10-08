@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 
 from app.config import MODEL_CHOICES
 from app.db import get_session
-from app.models import Campaign, Contact, Enrollment, Message, utcnow
+from app.models import Campaign, Contact, Enrollment, Message, Stage, utcnow
 from app.services import drafting
 from app.services.drafting import DraftError
 from app.services.outlook import OutlookUnavailable
@@ -38,6 +38,7 @@ def email_context(session: Session, enrollment: Enrollment) -> dict:
     campaign = session.get(Campaign, enrollment.campaign_id)
     contact = session.get(Contact, enrollment.contact_id)
     draft = drafting.current_draft(session, enrollment)
+    stage = session.get(Stage, enrollment.stage_id)
     history = session.exec(
         select(Message).where(Message.enrollment_id == enrollment.id, Message.status.in_(("sent", "received")))
         .order_by(Message.sent_at.desc(), Message.id.desc())
@@ -46,6 +47,8 @@ def email_context(session: Session, enrollment: Enrollment) -> dict:
         "enrollment": enrollment, "contact": contact, "draft": draft,
         "draft_cost": drafting.draft_cost(session, draft.id) if draft else 0.0,
         "is_follow_up": drafting.is_follow_up(session, enrollment), "email_history": history,
+        # After a reply the conversation continues in Outlook: Claude only writes first emails and follow-ups.
+        "in_conversation": stage.system_role in ("replied", "won", "lost"), "stage": stage,
         "has_api_key": bool(drafting.api_key()),
         "model_label": MODEL_LABELS.get(drafting.campaign_model(campaign), drafting.campaign_model(campaign)),
     }
@@ -66,6 +69,9 @@ def email_section(enrollment_id: int, request: Request, session: SessionDep):
 async def write_draft(enrollment_id: int, request: Request, session: SessionDep,
                       instruction: Annotated[str, Form()] = ""):
     enrollment = _enrollment(session, enrollment_id)
+    if session.get(Stage, enrollment.stage_id).system_role in ("replied", "won", "lost"):
+        return _section(request, session, enrollment, {"toast": (
+            "They've already replied — answer from their email in Outlook instead.", "error")})
     writer = request.app.state.draft_writer
     try:
         # The Claude call takes a few seconds; run it off the event loop so the app stays responsive.
