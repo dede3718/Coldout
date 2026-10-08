@@ -48,6 +48,7 @@ def email_context(session: Session, enrollment: Enrollment) -> dict:
         "enrollment": enrollment, "contact": contact, "draft": draft, "verdicts": verdicts,
         "draft_cost": drafting.draft_cost(session, draft.id) if draft else 0.0,
         "is_follow_up": drafting.is_follow_up(session, enrollment), "email_history": history,
+        "mode": drafting.draft_mode(session, enrollment),
         # After a reply the conversation continues in Outlook: Claude only writes first emails and follow-ups.
         "in_conversation": stage.system_role in pipeline.CONVERSATION_ROLES, "stage": stage,
         "has_api_key": bool(drafting.api_key()),
@@ -70,9 +71,11 @@ def email_section(enrollment_id: int, request: Request, session: SessionDep):
 async def write_draft(enrollment_id: int, request: Request, session: SessionDep,
                       instruction: Annotated[str, Form()] = ""):
     enrollment = _enrollment(session, enrollment_id)
-    if session.get(Stage, enrollment.stage_id).system_role in pipeline.CONVERSATION_ROLES:
-        return _section(request, session, enrollment, {"toast": (
-            "They've already replied — answer from their email in Outlook instead.", "error")})
+    if drafting.draft_mode(session, enrollment) is None:
+        stage = session.get(Stage, enrollment.stage_id)
+        why = ("They declined, so there's nothing to draft." if stage.system_role == "lost" else
+               "Their reply text wasn't read, so Claude can't answer it. Reply from their email in Outlook.")
+        return _section(request, session, enrollment, {"toast": (why, "error")})
     writer = request.app.state.draft_writer
     try:
         # The Claude call takes a few seconds; run it off the event loop so the app stays responsive.
@@ -145,8 +148,11 @@ def mark_copied(message_id: int, request: Request, session: SessionDep,
     draft.status = "approved"
     session.add(draft)
     session.commit()
-    return _section(request, session, _enrollment(session, draft.enrollment_id),
-                    {"toast": ("Copied. Paste it into your email — Coldout will notice once it's sent.", "success")})
+    enrollment = _enrollment(session, draft.enrollment_id)
+    message = ("Copied. In Outlook, click Reply on their email and paste it (Ctrl+V)."
+               if drafting.draft_mode(session, enrollment) == "reply"
+               else "Copied. Paste it into your email — Coldout will notice once it's sent.")
+    return _section(request, session, enrollment, {"toast": (message, "success")})
 
 
 @router.post("/messages/{message_id}/discard")
