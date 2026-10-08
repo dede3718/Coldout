@@ -89,6 +89,7 @@
       <form method="post" action="/sync/settings" class="form compact sync-settings">
         <label class="radio"><input type="checkbox" name="auto" {% if settings.auto %}checked{% endif %}> Sync automatically every 10 minutes while Coldout is open</label>
         <label class="radio"><input type="checkbox" name="read_reply_text" {% if settings.read_reply_text %}checked{% endif %}> Read the text of replies from my contacts</label>
+        <label class="radio"><input type="checkbox" name="read_calendar" {% if settings.read_calendar %}checked{% endif %}> Look in my calendar for meetings with my contacts</label>
         <p class="hint">Needed for Jev to sort replies. Only emails <strong>from people in Coldout</strong> are read,
           and only their new text (quoted earlier emails are cut off). Other emails are never opened.</p>
         <div class="field">
@@ -115,6 +116,7 @@
         <li>When you <strong>answer</strong> someone in Replied or Get back to them, they move to <strong>Waiting on them</strong>; their next reply brings them back to Replied.</li>
         <li>Out-of-office and other automatic replies are recognised and don't move anyone.</li>
         <li>In other stages (Scheduling, meetings, outcomes) emails are just recorded.</li>
+        <li><strong>Calendar:</strong> a meeting with a contact as attendee (e.g. booked through your booking link) moves them to <strong>Interview/Call scheduled</strong>; after it ends, to <strong>Interview done</strong> (or Call done). Cancelled or removed meetings move them back to Scheduling. For other meetings only the attendee list is checked, never the subject.</li>
         <li>Coldout never sends anything.</li>
       </ul>
     </section>

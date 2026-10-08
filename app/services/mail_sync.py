@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from sqlmodel import Session, select
 
 from app.models import AiCall, Campaign, Contact, Enrollment, Judgment, MailEvent, Message, Stage, utcnow
-from app.services import jev, pipeline, reply_sorting, settings_store
+from app.services import calendar_sync, jev, pipeline, reply_sorting, settings_store
 from app.services.contacts import display_name
 from app.services.outlook import ReceivedEmail
 
@@ -40,7 +40,9 @@ DEFAULTS = {"enabled": False, "auto": True, "lookback_days": 14, "cursor": None,
             "last_sync": None,
             "last_error": None, "last_report": None, "accounts": [], "outbox_waiting": 0,
             # Read the text of replies from Coldout contacts (needed for Jev). Never other people's emails.
-            "read_reply_text": True, "text_backfill_done": False}
+            "read_reply_text": True, "text_backfill_done": False,
+            # Look in the Outlook calendar for meetings with Coldout contacts (attendee lists only otherwise).
+            "read_calendar": True}
 
 
 def load_settings() -> dict:
@@ -71,12 +73,14 @@ class SyncReport:
     skipped_old: int = 0
     names: list[str] = field(default_factory=list)
     outlook_just_started: bool = False
+    calendar: "calendar_sync.CalendarReport | None" = None
 
     def summary(self) -> str:
         note = (" Outlook was just started, so your latest emails may only show up on the next sync."
                 if self.outlook_just_started else "")
+        calendar_parts = self.calendar.parts() if self.calendar else []
         if not (self.moved or self.follow_ups or self.replies or self.answered or self.auto_replies
-                or self.recorded or self.needs_review):
+                or self.recorded or self.needs_review or calendar_parts):
             plural = "s" if self.scanned != 1 else ""
             return f"Checked {self.scanned} email{plural}: nothing new for your contacts.{note}"
         parts = []
@@ -89,6 +93,7 @@ class SyncReport:
             parts.append(f"{self.replies} repl{'ies' if self.replies != 1 else 'y'} received{sorted_note}")
         if self.answered:
             parts.append(f"{self.answered} answer{'s' if self.answered != 1 else ''} to replies sent")
+        parts += calendar_parts
         if self.auto_replies:
             parts.append(f"{self.auto_replies} automatic repl{'ies' if self.auto_replies != 1 else 'y'} ignored")
         if self.recorded:
@@ -406,10 +411,18 @@ def run_sync(session: Session, source_factory, now: datetime | None = None, sort
                 received = list(source.received_since(since_in, known, read_text))
                 just_started = getattr(source, "started_now", False)
                 outbox = source.outbox_count() if hasattr(source, "outbox_count") else 0
+                cal_since, cal_until = now - calendar_sync.WINDOW_BACK, now + calendar_sync.WINDOW_AHEAD
+                meetings = (list(source.meetings_between(cal_since, cal_until, known))
+                            if settings["read_calendar"] and hasattr(source, "meetings_between") else None)
         except Exception as e:
             save_settings({"last_error": str(e), "last_sync": now.isoformat()})
             raise
         report = sync_emails(session, sent + received, sorter=sorter)
+        if meetings is not None:
+            # Only treat missing meetings as removed if the calendar was really read (a failed read looks empty).
+            scanned = getattr(source, "last_calendar_scanned", None)
+            report.calendar = calendar_sync.sync_meetings(session, meetings, cal_since, cal_until, now,
+                                                          check_removed=scanned is None or scanned > 0)
         report.outlook_just_started = just_started
         newest_out = max((e.sent_at for e in sent), default=cursor_out or since_out)
         newest_in = max((e.received_at for e in received), default=cursor_in or since_in)
@@ -452,6 +465,9 @@ class _Borrowed:
 
     def outbox_count(self):
         return self.source.outbox_count() if hasattr(self.source, "outbox_count") else 0
+
+    def __getattr__(self, name):  # meetings_between, last_calendar_scanned: only if the real source has them
+        return getattr(self.source, name)
 
 
 def start_background(engine, source_factory, check_every: float = 60.0,

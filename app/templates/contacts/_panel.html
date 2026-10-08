@@ -37,6 +37,21 @@
     </section>
     {% endif %}
 
+    {% if meetings %}
+    <section class="drawer-section">
+      <h3 class="section-title">Meetings</h3>
+      <ul class="plain-list meeting-list">
+        {% for m in meetings %}
+        <li class="meeting-{{ m.status }}">
+          <strong>{{ m.start_at | localtime('%a %d %b %Y, %H:%M') }}–{{ m.end_at | localtime('%H:%M') }}</strong>
+          <span class="muted small">{{ {"scheduled": "planned", "done": "took place", "cancelled": "cancelled", "gone": "removed from your calendar"}[m.status] }}</span>
+          {% if m.subject %}<div class="small">{{ m.subject }}</div>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
     {% include "contacts/_email.html" %}
 
     <section class="drawer-section">

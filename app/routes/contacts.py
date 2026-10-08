@@ -11,7 +11,7 @@ from app.routes.drafts import email_context
 from app.services.drafting import DraftError
 from app.services import campaigns as camp_svc
 from app.services import contacts as svc
-from app.services import draft_jobs, drafting, pipeline, undo
+from app.services import calendar_sync, draft_jobs, drafting, pipeline, undo
 from app.services.campaigns import ValidationError
 from app.services.contacts import ContactForm
 from app.web import hx_events, redirect, render
@@ -46,6 +46,7 @@ def _contact(session: Session, contact_id: int) -> Contact:
 def _list_ctx(session: Session, campaign: Campaign, q: str, stage: str, sort: str) -> dict:
     """Everything the campaign page, its list and its stage tabs need (also runs the follow-up rule)."""
     pipeline.apply_follow_up_rule(session, campaign)
+    calendar_sync.apply_meetings_done(session)  # meetings that ended since the last sync
     stages = camp_svc.get_stages(session, campaign.id)
     stage_id = int(stage) if stage.isdigit() and any(s.id == int(stage) for s in stages) else None
     sort = sort if sort in svc.SORTS else ("waiting" if stage_id and _is_waiting_stage(stages, stage_id) else "added")
@@ -60,6 +61,7 @@ def _list_ctx(session: Session, campaign: Campaign, q: str, stage: str, sort: st
         "pipeline": pipeline.pipeline_status(session, campaign),
         "drafted": {m.enrollment_id for m in draft_jobs.drafts_to_review(session, campaign.id)},
         "draft_cost": drafting.estimate_draft_cost(session, campaign),
+        "next_meetings": calendar_sync.next_meetings(session, campaign.id),
     }
 
 
@@ -115,6 +117,7 @@ def _panel(request: Request, session: Session, enrollment: Enrollment, form: Con
         "other_campaigns": [c for c in svc.contact_campaigns(session, contact.id)
                             if c[0].id != enrollment.campaign_id],
         "company_names": svc.company_names(session), "name": svc.display_name(contact),
+        "meetings": calendar_sync.meetings_for(session, enrollment.id),
         **email_context(session, enrollment),
     }, status_code=status_code, headers=headers)
 

@@ -186,6 +186,23 @@ class MailEvent(Timestamped, table=True):
     body: Optional[str] = None  # replies from contacts only: their new text
 
 
+class Meeting(Timestamped, table=True):
+    """A meeting with a contact found in your Outlook calendar (one row per meeting and contact)."""
+
+    __table_args__ = (
+        CheckConstraint("status IN ('scheduled', 'done', 'cancelled', 'gone')", name="status"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    external_id: str = Field(unique=True)  # "<GlobalAppointmentID>|<contact id>"
+    contact_id: int = Field(foreign_key="contact.id", index=True)
+    enrollment_id: Optional[int] = Field(default=None, foreign_key="enrollment.id", index=True)
+    start_at: datetime
+    end_at: datetime
+    subject: str = ""
+    status: str = "scheduled"  # done = it took place; cancelled = cancelled in Outlook; gone = removed from the calendar
+
+
 class AiCall(Timestamped, table=True):
     """One paid AI request (e.g. drafting an email): tokens and cost, for the cost meter."""
 

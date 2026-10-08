@@ -525,3 +525,8 @@ tr.is-ignored .map-header, tr.is-ignored .map-samples { opacity: .45; text-decor
 .review-email .draft-body { min-height: 320px; }
 .review-keys { margin-left: auto; }
 @media (max-width: 900px) { .review-layout { grid-template-columns: 1fr; } .review-contact { position: static; } }
+
+/* ---- Meetings ---- */
+.meeting-chip { font-weight: 600; color: var(--accent); }
+.meeting-list li { padding: 4px 0; }
+.meeting-list .meeting-cancelled strong, .meeting-list .meeting-gone strong { text-decoration: line-through; color: var(--text-muted); }
