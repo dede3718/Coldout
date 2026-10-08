@@ -9,6 +9,27 @@
   </div>
   {% endif %}
 
+  {% if referrals %}
+  <section class="panel referral-panel">
+    <h2 class="panel-title">People you were referred to ({{ referrals | length }})</h2>
+    <ul class="referral-list">
+      {% for r in referrals %}
+      <li>
+        <div><strong>{{ (r.referral.first_name ~ " " ~ r.referral.last_name).strip() or r.referral.email }}</strong>
+          <span class="muted small">{{ r.referral.email }}</span></div>
+        <div class="small muted">Suggested by {{ r.referrer_name }} · {{ r.campaign.name }}</div>
+        <div class="decision-actions">
+          <button type="button" class="btn btn-small btn-primary" hx-post="/referrals/{{ r.referral.id }}/add"
+                  hx-target="#inbox-list" hx-swap="outerHTML">Add to “{{ r.campaign.name }}”</button>
+          <button type="button" class="btn btn-small btn-ghost" hx-post="/referrals/{{ r.referral.id }}/dismiss"
+                  hx-target="#inbox-list" hx-swap="outerHTML">Dismiss</button>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
   {% if items %}
   <div class="decision-list">
     {% for item in items %}
@@ -48,7 +69,7 @@
     </section>
     {% endfor %}
   </div>
-  {% elif not reviews %}
+  {% elif not reviews and not referrals %}
   <div class="empty-state">
     <h2>Nothing needs you right now</h2>
     <p class="muted">When a reply comes in that Jev doesn't sort by itself, it shows up here.</p>

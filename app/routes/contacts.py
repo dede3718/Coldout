@@ -11,7 +11,7 @@ from app.routes.drafts import email_context
 from app.services.drafting import DraftError
 from app.services import campaigns as camp_svc
 from app.services import contacts as svc
-from app.services import calendar_sync, draft_jobs, drafting, pipeline, undo
+from app.services import calendar_sync, draft_jobs, drafting, pipeline, referrals, undo
 from app.services.campaigns import ValidationError
 from app.services.contacts import ContactForm
 from app.web import hx_events, redirect, render
@@ -67,7 +67,7 @@ def _list_ctx(session: Session, campaign: Campaign, q: str, stage: str, sort: st
 
 def _is_waiting_stage(stages, stage_id) -> bool:
     """In Contacted / Follow-up due, show who has waited longest first."""
-    return any(s.id == stage_id and s.system_role in ("contacted", "follow_up") for s in stages)
+    return any(s.id == stage_id and s.system_role in ("contacted", "follow_up", "their_turn") for s in stages)
 
 
 @router.get("/campaigns/{campaign_id}")
@@ -118,6 +118,7 @@ def _panel(request: Request, session: Session, enrollment: Enrollment, form: Con
                             if c[0].id != enrollment.campaign_id],
         "company_names": svc.company_names(session), "name": svc.display_name(contact),
         "meetings": calendar_sync.meetings_for(session, enrollment.id),
+        "referrals": referrals.for_enrollment(session, enrollment.id),
         **email_context(session, enrollment),
     }, status_code=status_code, headers=headers)
 

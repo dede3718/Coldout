@@ -110,8 +110,9 @@ class FakeSorter:
     def available(self):
         return self._available
 
-    def sort(self, reply_text, subject, request, earlier_email):
-        self.calls.append({"text": reply_text, "subject": subject, "request": request, "earlier": earlier_email})
+    def sort(self, reply_text, subject, request, earlier_email, candidates=None):
+        self.calls.append({"text": reply_text, "subject": subject, "request": request, "earlier": earlier_email,
+                           "candidates": candidates})
         if self.error:
             raise jev.JevError(self.error)
         return self.verdict

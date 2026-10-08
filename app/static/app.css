@@ -530,3 +530,10 @@ tr.is-ignored .map-header, tr.is-ignored .map-samples { opacity: .45; text-decor
 .meeting-chip { font-weight: 600; color: var(--accent); }
 .meeting-list li { padding: 4px 0; }
 .meeting-list .meeting-cancelled strong, .meeting-list .meeting-gone strong { text-decoration: line-through; color: var(--text-muted); }
+
+/* ---- Referrals ---- */
+.referral-panel { margin-bottom: 14px; }
+.referral-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.referral-list li { display: grid; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.referral-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+.referral-row { display: grid; gap: 6px; }

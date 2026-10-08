@@ -52,6 +52,22 @@
     </section>
     {% endif %}
 
+    {% set open_referrals = referrals | selectattr("status", "equalto", "pending") | list %}
+    {% if open_referrals %}
+    <section class="drawer-section">
+      <h3 class="section-title">Referred you to</h3>
+      {% for r in open_referrals %}
+      <div class="referral-row">
+        <span><strong>{{ (r.first_name ~ " " ~ r.last_name).strip() or r.email }}</strong> <span class="muted small">{{ r.email }}</span></span>
+        <span class="decision-actions">
+          <button type="button" class="btn btn-small btn-primary" hx-post="/referrals/{{ r.id }}/add?where=panel" hx-swap="none">Add as contact</button>
+          <button type="button" class="btn btn-small btn-ghost" hx-post="/referrals/{{ r.id }}/dismiss?where=panel" hx-swap="none">Dismiss</button>
+        </span>
+      </div>
+      {% endfor %}
+    </section>
+    {% endif %}
+
     {% include "contacts/_email.html" %}
 
     <section class="drawer-section">

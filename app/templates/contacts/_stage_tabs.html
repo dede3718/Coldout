@@ -16,7 +16,7 @@
     </a>
     {% endfor %}
   </nav>
-  {% if pipeline.follow_ups_due or pipeline.exhausted %}
+  {% if pipeline.follow_ups_due or pipeline.exhausted or pipeline.quiet %}
   <div class="pipeline-banner">
     {% if pipeline.follow_ups_due %}
     <span class="banner-item">
@@ -25,6 +25,15 @@
       — no reply after {{ campaign.follow_up_days }} day{{ "s" if campaign.follow_up_days != 1 }}.
       {% if stage_id != pipeline.follow_up_stage.id %}<a href="/campaigns/{{ campaign.id }}?stage={{ pipeline.follow_up_stage.id }}"
          data-stage-tab-link="{{ pipeline.follow_up_stage.id }}">Show them</a>{% endif %}
+    </span>
+    {% endif %}
+    {% if pipeline.quiet %}
+    <span class="banner-item">
+      <span class="dot c-slate"></span>
+      <strong>{{ pipeline.quiet }} conversation{{ "s" if pipeline.quiet != 1 }} quiet</strong>
+      — you answered, no reply for {{ campaign.follow_up_days }}+ day{{ "s" if campaign.follow_up_days != 1 }}.
+      {% if stage_id != pipeline.quiet_stage.id %}<a href="/campaigns/{{ campaign.id }}?stage={{ pipeline.quiet_stage.id }}"
+         data-stage-tab-link="{{ pipeline.quiet_stage.id }}">Show them</a>{% endif %}
     </span>
     {% endif %}
     {% if pipeline.exhausted %}

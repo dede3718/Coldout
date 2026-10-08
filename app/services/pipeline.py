@@ -140,6 +140,16 @@ class PipelineStatus:
     follow_ups_due: int
     exhausted: int  # still no reply after the maximum number of follow-ups
     follow_up_stage: Stage | None
+    quiet: int = 0  # you answered, then no reply for follow_up_days ("Waiting on them" for too long)
+    quiet_stage: Stage | None = None
+
+
+def quiet_days(e: Enrollment, stage: Stage, campaign: Campaign, now: datetime) -> int | None:
+    """Days without an answer after you replied, once it reaches the campaign's follow-up delay."""
+    if stage.system_role != "their_turn":
+        return None
+    days = (now - e.stage_entered_at).days
+    return days if days >= campaign.follow_up_days else None
 
 
 def pipeline_status(session: Session, campaign: Campaign, now: datetime | None = None) -> PipelineStatus:
@@ -154,14 +164,18 @@ def pipeline_status(session: Session, campaign: Campaign, now: datetime | None =
     due = sum(1 for e in rows if follow_up and e.stage_id == follow_up.id)
     exhausted = sum(1 for e in rows if contacted and e.stage_id == contacted.id
                     and e.follow_up_count >= campaign.max_follow_ups and is_overdue(e, campaign, now))
-    return PipelineStatus(due, exhausted, follow_up)
+    their_turn = role_stage(session, campaign.id, "their_turn")
+    quiet = sum(1 for e in rows if their_turn and e.stage_id == their_turn.id
+                and quiet_days(e, their_turn, campaign, now) is not None)
+    return PipelineStatus(due, exhausted, follow_up, quiet, their_turn)
 
 
 def card_status(e: Enrollment, stage: Stage, campaign: Campaign, now: datetime | None = None) -> dict:
     """Small facts shown on a card: when contacted, follow-ups sent, whether follow-ups ran out."""
     now = now or utcnow()
     info = {"contacted_at": e.last_contacted_at, "follow_ups": e.follow_up_count,
-            "max_follow_ups": campaign.max_follow_ups, "exhausted": False}
+            "max_follow_ups": campaign.max_follow_ups, "exhausted": False,
+            "quiet_days": quiet_days(e, stage, campaign, now)}
     if stage.system_role == "contacted" and e.follow_up_count >= campaign.max_follow_ups \
             and is_overdue(e, campaign, now):
         info["exhausted"] = True

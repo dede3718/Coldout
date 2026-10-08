@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from sqlmodel import Session, select
 
 from app.models import AiCall, Campaign, Contact, Enrollment, Judgment, MailEvent, Message, Stage, utcnow
-from app.services import calendar_sync, jev, pipeline, reply_sorting, settings_store
+from app.services import calendar_sync, jev, pipeline, referrals, reply_sorting, settings_store
 from app.services.contacts import display_name
 from app.services.outlook import ReceivedEmail
 
@@ -206,8 +206,11 @@ def _ask_jev(session: Session, enrollment: Enrollment, subject: str, body: str, 
     ).first()
     earlier = ({"subject": last_sent.subject, **({"text": last_sent.body[:1500]} if last_sent.body else {})}
                if last_sent else None)
+    contact = session.get(Contact, enrollment.contact_id)
+    own = {a.lower() for a in load_settings()["accounts"]}
+    candidates = referrals.candidate_emails(body, exclude=own | {(contact.email or "").lower()})
     try:
-        return sorter.sort(body, subject, campaign.the_ask, earlier), None
+        return sorter.sort(body, subject, campaign.the_ask, earlier, candidates), None
     except jev.JevError as e:
         return None, f"Jev failed: {e}"
     except Exception as e:  # never let Jev break the sync: the reply simply waits for Dany
@@ -226,6 +229,11 @@ def _save_verdict(session: Session, enrollment: Enrollment, message: Message | N
     session.add(AiCall(campaign_id=enrollment.campaign_id, enrollment_id=enrollment.id, message_id=message_id,
                        purpose="reply_sort", model=verdict.model, input_tokens=verdict.input_tokens,
                        cost_usd=round(verdict.cost_usd, 8)))
+    if verdict.referral_email:
+        session.add(Judgment(enrollment_id=enrollment.id, message_id=message_id, question_key="referral_email",
+                             answer=verdict.referral_email, probability=verdict.referral_p, model=verdict.model))
+        if verdict.outcome == "referral" and verdict.referral_p >= referrals.MIN_PROBABILITY:
+            referrals.suggest(session, enrollment, message_id, verdict.referral_email)
 
 
 def apply_reply(session: Session, enrollment: Enrollment, stage: Stage, subject: str,

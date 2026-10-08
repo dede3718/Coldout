@@ -19,7 +19,8 @@
       <span title="{{ s.contacted_at | localtime('%d %b %Y %H:%M') }}">✉ {{ s.contacted_at | timeago }}</span>
       {% if s.follow_ups %}<span class="cell-sub">follow-up {{ s.follow_ups }}/{{ s.max_follow_ups }}</span>{% endif %}
       {% if s.exhausted %}<span class="cell-sub flag-muted">No reply after follow-ups</span>{% endif %}
-    {% else %}<span class="muted">—</span>{% endif %}
+    {% elif not s.quiet_days %}<span class="muted">—</span>{% endif %}
+    {% if s.quiet_days %}<span class="cell-sub flag-muted">Quiet for {{ s.quiet_days }} days</span>{% endif %}
   </td>
 </tr>
 {% else %}

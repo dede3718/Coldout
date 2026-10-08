@@ -203,6 +203,21 @@ class Meeting(Timestamped, table=True):
     status: str = "scheduled"  # done = it took place; cancelled = cancelled in Outlook; gone = removed from the calendar
 
 
+class Referral(Timestamped, table=True):
+    """Someone a contact suggested you talk to instead ("my colleague X"), waiting for your one-click OK."""
+
+    __table_args__ = (CheckConstraint("status IN ('pending', 'added', 'dismissed')", name="status"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    enrollment_id: int = Field(foreign_key="enrollment.id", index=True)  # who referred you, in which campaign
+    message_id: Optional[int] = Field(default=None, foreign_key="message.id")
+    email: str
+    first_name: str = ""  # guessed from the address, editable after adding
+    last_name: str = ""
+    status: str = "pending"
+    contact_id: Optional[int] = Field(default=None, foreign_key="contact.id")  # set once added
+
+
 class AiCall(Timestamped, table=True):
     """One paid AI request (e.g. drafting an email): tokens and cost, for the cost meter."""
 

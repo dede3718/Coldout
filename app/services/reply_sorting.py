@@ -52,6 +52,8 @@ class Verdict:
     stop_p: float
     model: str = MODEL
     input_tokens: int = 0
+    referral_email: str | None = None  # the address Jev picked as "the person to contact instead"
+    referral_p: float = 0.0
 
     @property
     def cost_usd(self) -> float:
@@ -114,7 +116,9 @@ class JevSorter:
     def available(self) -> bool:
         return bool(jev.api_key())
 
-    def sort(self, reply_text: str, subject: str, request: str, earlier_email: dict | None) -> Verdict:
+    def sort(self, reply_text: str, subject: str, request: str, earlier_email: dict | None,
+             candidates: list[str] | None = None) -> Verdict:
+        """candidates: email addresses found in the reply by code; Jev only picks among them (or none)."""
         import typesafe_sdk
         from typesafe_sdk import Choice, Noul
         state = {"reply": {"subject": subject, "text": reply_text},
@@ -133,6 +137,13 @@ class JevSorter:
             "stop": Noul(instructions="Does `reply.text` ask the sender to stop contacting them, for example "
                                       "to remove them from a list or not to email again?"),
         }
+        labels = {f"address_{i + 1}": address for i, address in enumerate(candidates or [])}
+        if labels:  # asked in the same request: costs nothing extra in time
+            questions["referral_email"] = Choice(
+                instructions="`reply.text` may suggest contacting another person instead of its author. Which "
+                             "email address belongs to that suggested person?",
+                criteria={**labels, "none": "None of these: no other person is suggested, or the address is the "
+                                            "author's own, a generic one, or someone merely copied in"})
         try:
             with typesafe_sdk.TypeSafeClient(api_key=jev.api_key(), model=MODEL, timeout=20,
                                              retry=typesafe_sdk.RetryPolicy(max_retries=1),
@@ -147,7 +158,10 @@ class JevSorter:
         except typesafe_sdk.TypeSafeError as e:
             raise jev.JevError(f"TypeSafe had a problem ({type(e).__name__})")
         language, outcome = response.choices["language"], response.choices["outcome"]
+        referral = response.choices.get("referral_email") if labels else None
         return Verdict(language=language.choice, language_p=language.probabilities[language.choice],
                        outcome=outcome.choice, outcome_p=outcome.probabilities[outcome.choice],
                        stop_p=response.nouls["stop"].noul, model=response.model or MODEL,
-                       input_tokens=(response.usage.input_tokens or 0) if response.usage else 0)
+                       input_tokens=(response.usage.input_tokens or 0) if response.usage else 0,
+                       referral_email=labels.get(referral.choice) if referral else None,
+                       referral_p=referral.probabilities[referral.choice] if referral else 0.0)
