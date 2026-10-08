@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from typing import Iterator, Protocol
 
 OL_FOLDER_OUTBOX = 4
+OL_FOLDER_CALENDAR = 9
+OL_MEETING_CANCELED = (5, 7)  # olMeetingCanceled, olMeetingReceivedAndCanceled
 OL_FOLDER_SENT_MAIL = 5
 OL_FOLDER_INBOX = 6
 OL_MAIL_ITEM = 43
@@ -74,6 +76,21 @@ class ReceivedEmail:
     sender: str  # lowercase SMTP address
     auto_reply: bool = False
     body: str | None = None  # their new text (quoted earlier emails removed); only for Coldout contacts
+
+
+@dataclass
+class CalendarMeeting:
+    external_id: str           # Outlook's GlobalAppointmentID (stays the same when the meeting is moved)
+    start: datetime            # aware UTC
+    end: datetime
+    subject: str
+    attendees: list[str] = field(default_factory=list)  # Coldout contacts only (lowercase SMTP)
+    cancelled: bool = False
+
+
+def _utc(value) -> datetime:
+    """StartUTC / EndUTC are real UTC times (unlike Start/SentOn, which are local times labelled UTC)."""
+    return datetime(value.year, value.month, value.day, value.hour, value.minute, value.second, tzinfo=timezone.utc)
 
 
 class MailSource(Protocol):
@@ -215,6 +232,34 @@ class OutlookComSource:
             pass
         address = (item.SenderEmailAddress or "").strip().lower()
         return address if "@" in address else ""
+
+    def meetings_between(self, since: datetime, until: datetime, known_senders: set[str]) -> Iterator[CalendarMeeting]:
+        """Meetings in the default calendar(s) with at least one Coldout contact as attendee.
+
+        For other appointments only the attendee list is looked at; their subject is never read.
+        Recurring series are skipped (interviews and sales calls are one-off meetings).
+        Afterwards, last_calendar_scanned says how many appointments were actually looked at.
+        """
+        self.last_calendar_scanned = 0
+        for folder in self._folders(OL_FOLDER_CALENDAR):
+            items = folder.Items
+            items.Sort("[Start]", True)  # newest first, stop at the cutoff (Restrict() depends on the locale)
+            for item in items:
+                try:
+                    start = _utc(item.StartUTC)
+                    if start < since:
+                        break
+                    self.last_calendar_scanned += 1
+                    if start > until or item.IsRecurring:
+                        continue
+                    attendees = [a for a in (_smtp(r) for r in item.Recipients) if a in known_senders]
+                    if not attendees:
+                        continue
+                    yield CalendarMeeting(external_id=item.GlobalAppointmentID or item.EntryID, start=start,
+                                          end=_utc(item.EndUTC), subject=item.Subject or "", attendees=attendees,
+                                          cancelled=item.MeetingStatus in OL_MEETING_CANCELED)
+                except Exception:
+                    continue
 
     def outbox_count(self) -> int:
         """Emails you pressed Send on that classic Outlook hasn't actually sent yet."""

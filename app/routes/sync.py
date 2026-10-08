@@ -64,9 +64,10 @@ def sync_disconnect():
 
 @router.post("/sync/settings")
 def sync_settings(auto: Annotated[str, Form()] = "", lookback_days: Annotated[str, Form()] = "14",
-                  read_reply_text: Annotated[str, Form()] = ""):
+                  read_reply_text: Annotated[str, Form()] = "", read_calendar: Annotated[str, Form()] = ""):
     days = int(lookback_days) if lookback_days.isdigit() and 1 <= int(lookback_days) <= 90 else 14
-    mail_sync.save_settings({"auto": auto == "on", "lookback_days": days, "read_reply_text": read_reply_text == "on"})
+    mail_sync.save_settings({"auto": auto == "on", "lookback_days": days, "read_reply_text": read_reply_text == "on",
+                              "read_calendar": read_calendar == "on"})
     return redirect("/sync", "Sync settings saved.")
 
 

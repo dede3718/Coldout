@@ -13,7 +13,9 @@
   <td class="col-optional">{{ r.contact.role or "—" }}</td>
   <td class="col-stage" {% if stage_id %}hidden{% endif %}><span class="stage-pill"><span class="dot c-{{ r.stage.color }}"></span>{{ r.stage.name }}</span></td>
   <td class="nowrap">
-    {% if s.contacted_at %}
+    {% if next_meetings.get(r.enrollment.id) %}
+      <span class="meeting-chip" title="Meeting in your Outlook calendar">📅 {{ next_meetings[r.enrollment.id] | localtime('%a %d %b, %H:%M') }}</span>
+    {% elif s.contacted_at %}
       <span title="{{ s.contacted_at | localtime('%d %b %Y %H:%M') }}">✉ {{ s.contacted_at | timeago }}</span>
       {% if s.follow_ups %}<span class="cell-sub">follow-up {{ s.follow_ups }}/{{ s.max_follow_ups }}</span>{% endif %}
       {% if s.exhausted %}<span class="cell-sub flag-muted">No reply after follow-ups</span>{% endif %}
