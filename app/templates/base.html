@@ -49,6 +49,14 @@
         shortcut to use the new version. Your data is safe either way.
       </div>
       {% endif %}
+      {% set waiting = sync_settings().outbox_waiting if sync_settings().enabled else 0 %}
+      {% if waiting %}
+      <div class="update-banner outbox-banner" role="alert">
+        <strong>{{ waiting }} email{{ "s are" if waiting != 1 else " is" }} stuck in classic Outlook's Outbox</strong> — not sent yet.
+        Open <strong>Outlook (classic)</strong> from the Start menu and leave it open for a minute; it sends them.
+        Or delete them from its Outbox if you no longer want them sent.
+      </div>
+      {% endif %}
       {% block content %}{% endblock %}
     </main>
   </div>

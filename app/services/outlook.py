@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Iterator, Protocol
 
+OL_FOLDER_OUTBOX = 4
 OL_FOLDER_SENT_MAIL = 5
 OL_FOLDER_INBOX = 6
 OL_MAIL_ITEM = 43
@@ -176,6 +177,16 @@ class OutlookComSource:
         address = (item.SenderEmailAddress or "").strip().lower()
         return address if "@" in address else ""
 
+    def outbox_count(self) -> int:
+        """Emails you pressed Send on that classic Outlook hasn't actually sent yet."""
+        total = 0
+        for folder in self._folders(OL_FOLDER_OUTBOX):
+            try:
+                total += folder.Items.Count
+            except Exception:
+                continue
+        return total
+
     def received_since(self, since: datetime) -> Iterator[ReceivedEmail]:
         """Inbox only (not subfolders), newest first until the cutoff. Metadata only."""
         for folder in self._folders(OL_FOLDER_INBOX):
@@ -245,7 +256,15 @@ def open_compose_window(to: str, subject: str, body: str) -> None:
     pythoncom.CoInitialize()
     try:
         try:
-            mail = win32com.client.Dispatch("Outlook.Application").CreateItem(0)  # 0 = olMailItem
+            app = win32com.client.Dispatch("Outlook.Application")
+            if app.Explorers.Count == 0:
+                # Outlook running without its main window (started by Coldout) doesn't send what's in its
+                # Outbox and quits when the email window closes. A minimized main window makes it behave
+                # like Outlook opened by hand: it sends right away and stays open.
+                explorer = app.GetNamespace("MAPI").GetDefaultFolder(OL_FOLDER_INBOX).GetExplorer()
+                explorer.Display()
+                explorer.WindowState = 1  # olMinimized
+            mail = app.CreateItem(0)  # 0 = olMailItem
         except Exception as e:
             raise OutlookUnavailable("Couldn't open classic Outlook.") from e
         mail.To = to
