@@ -62,8 +62,7 @@ REFERRAL_CASES = [
 def check_referrals(sorter):
     from app.services.referrals import candidate_emails
     right = 0
-    print("
-referral address picking:")
+    print("\nreferral address picking:")
     for text, expected in REFERRAL_CASES:
         verdict = sorter.sort(text, "Re: " + EARLIER["subject"], REQUEST, EARLIER,
                               candidate_emails(text, exclude={"ana@coop.example"}))
