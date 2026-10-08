@@ -4,10 +4,10 @@
       <stop offset="0" stop-color="#3B8BFF"/>
       <stop offset="1" stop-color="#1748C9"/>
     </linearGradient>
-    <!-- One arm of the snowflake, pointing up from the centre; repeated six times. -->
+    <!-- One arm, from the centre upwards with one branch pair; repeated six times so all arms meet in the middle. -->
     <g id="arm" fill="none" stroke="#fff" stroke-width="28" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M0 -62 V -172"/>
-      <path d="M-42 -156 L0 -114 L42 -156"/>
+      <path d="M0 0 V -176"/>
+      <path d="M-54 -138 L0 -84 L54 -138"/>
     </g>
   </defs>
   <rect width="512" height="512" rx="112" fill="url(#bg)"/>
@@ -18,7 +18,5 @@
     <use href="#arm" transform="rotate(180)"/>
     <use href="#arm" transform="rotate(240)"/>
     <use href="#arm" transform="rotate(300)"/>
-    <polygon points="0,-36 31.2,-18 31.2,18 0,36 -31.2,18 -31.2,-18" fill="none" stroke="#fff"
-             stroke-width="22" stroke-linejoin="round"/>
   </g>
 </svg>
