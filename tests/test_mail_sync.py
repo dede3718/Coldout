@@ -105,15 +105,46 @@ def test_second_email_while_contacted_counts_a_follow_up_only_after_24h(session,
     assert e.follow_up_count == 1 and e.last_contacted_at == m3.sent_at
 
 
-def test_replied_contacts_are_never_moved(session, campaign):
+def test_answering_someone_who_replied_moves_them_to_waiting_on_them(session, campaign):
     _, e = add(session, campaign, "Ana", "ana@coop.example")
-    replied = role(session, campaign, "replied")
+    pipeline.move_enrollments(session, [e], role(session, campaign, "replied").id)
+    m = mail("ana@coop.example"); m.sent_at = utcnow()
+    report = mail_sync.sync_emails(session, [m])
+    session.refresh(e)
+    assert e.stage_id == role(session, campaign, "their_turn").id and report.answered == 1
+    assert "moved to Waiting on them" in session.exec(select(MailEvent)).one().action
+    assert "1 answer to replies sent" in report.summary()
+
+
+def test_answer_is_only_recorded_when_campaign_has_no_waiting_stage(session):
+    custom = camp_svc.create_campaign(session, {"name": "Custom one"}, "custom")
+    _, e = add(session, custom, "Ana", "ana@coop.example")
+    replied = role(session, custom, "replied")
     pipeline.move_enrollments(session, [e], replied.id)
     m = mail("ana@coop.example"); m.sent_at = utcnow()
     report = mail_sync.sync_emails(session, [m])
     session.refresh(e)
     assert e.stage_id == replied.id and report.recorded == 1
     assert "already in “Replied”" in session.exec(select(MailEvent)).one().action
+
+
+def test_reply_from_someone_waiting_on_them_moves_back_to_replied(session, campaign):
+    _, e = add(session, campaign, "Ana", "ana@coop.example")
+    pipeline.move_enrollments(session, [e], role(session, campaign, "their_turn").id)
+    reply = ReceivedEmail(external_id="<r2@x>", received_at=utcnow(), subject="Re: questions", sender="ana@coop.example")
+    report = mail_sync.sync_emails(session, [reply])
+    session.refresh(e)
+    assert e.stage_id == role(session, campaign, "replied").id and report.replies == 1
+
+
+def test_reply_while_scheduling_is_only_recorded(session, campaign):
+    _, e = add(session, campaign, "Ana", "ana@coop.example")
+    agreed = role(session, campaign, "agreed")
+    pipeline.move_enrollments(session, [e], agreed.id)
+    reply = ReceivedEmail(external_id="<r3@x>", received_at=utcnow(), subject="Re: slot", sender="ana@coop.example")
+    report = mail_sync.sync_emails(session, [reply])
+    session.refresh(e)
+    assert e.stage_id == agreed.id and report.recorded == 1
 
 
 def test_contact_waiting_in_two_campaigns_needs_a_decision(session, campaign):

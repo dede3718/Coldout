@@ -421,6 +421,7 @@ tr.is-ignored .map-header, tr.is-ignored .map-samples { opacity: .45; text-decor
 @media (max-width: 1100px) {
   .settings-layout, .import-layout { grid-template-columns: 1fr; }
   .side-col { position: static; }
+  .template-col { order: -1; }  /* narrow window: choose the pipeline before filling in the brief */
 }
 @media (max-width: 760px) {
   .shell { grid-template-columns: 1fr; }
@@ -467,3 +468,19 @@ tr.is-ignored .map-header, tr.is-ignored .map-samples { opacity: .45; text-decor
 .key-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .key-status code { background: var(--bg); padding: 2px 6px; border-radius: 4px; }
 .conversation-note p { margin: 0 0 10px; color: var(--text-muted); }
+
+/* ---- Pipeline templates ---- */
+.template-list { display: grid; gap: 10px; }
+.template-option { position: relative; }
+.template-card { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--border);
+  border-radius: var(--radius); cursor: pointer; background: var(--surface); }
+.template-card:hover { border-color: var(--border-strong); }
+.template-card:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.template-card input { margin-top: 3px; accent-color: var(--accent); width: 18px; height: 18px; flex: none; }
+.template-body { display: grid; gap: 4px; min-width: 0; }
+.template-stages { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; font-size: .78rem; color: var(--text-muted); }
+.template-stage { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.template-stage .dot { width: 8px; height: 8px; }
+.template-delete { position: absolute; top: 8px; right: 8px; }
+.save-template { margin-top: 10px; }
+.save-template summary { cursor: pointer; color: var(--accent); font-size: .9rem; padding: 6px 0; }

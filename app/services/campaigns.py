@@ -4,25 +4,71 @@ from dataclasses import dataclass, field
 from sqlmodel import Session, func, select
 
 from app.config import MODEL_CHOICES, STAGE_COLORS
-from app.models import STAGE_KINDS, Campaign, Contact, Enrollment, Stage, StageChange, utcnow
+from app.models import (STAGE_KINDS, SYSTEM_ROLES, Campaign, Contact, Enrollment, PipelineTemplate, Stage,
+                        StageChange, utcnow)
 
-# (name, kind, color, system_role)
-DEFAULT_STAGES = [
-    ("To contact", "open", "slate", "new"),
-    ("Contacted", "open", "blue", "contacted"),
-    ("Follow-up due", "open", "amber", "follow_up"),
-    ("Replied", "open", "violet", "replied"),
-    ("Accepted", "won", "green", "won"),
-    ("Declined", "lost", "red", "lost"),
-]
-
+# Built-in stages have a fixed "job" (system_role) that the automation relies on; only their visible name
+# differs between templates. Stages without a role are the user's own and only move by hand.
 ROLE_LABELS = {
     "new": "New contacts land here",
-    "contacted": "Set when you mark an email as sent",
-    "follow_up": "Cards move here when a follow-up is due",
-    "replied": "Set when a reply comes in",
-    "won": "Positive outcome",
+    "contacted": "Set when Outlook sync sees your first email",
+    "follow_up": "People move here when a follow-up is due",
+    "replied": "A new reply you still need to look at",
+    "your_turn": "They asked something: your turn to answer",
+    "their_turn": "Set when you answer someone who replied: their turn",
+    "agreed": "They agreed to meet: find a time",
+    "meeting": "A meeting with them is in your calendar",
+    "meeting_done": "The meeting has taken place",
+    "won": "Good outcome",
     "lost": "Negative outcome",
+}
+
+# (name, kind, color, system_role) per template, in pipeline order
+TEMPLATES = {
+    "interview": ("Interview", "Research interviews: from first email to interview done.", [
+        ("To contact", "open", "slate", "new"),
+        ("Contacted", "open", "blue", "contacted"),
+        ("Follow-up due", "open", "amber", "follow_up"),
+        ("Replied", "open", "violet", "replied"),
+        ("Get back to them", "open", "pink", "your_turn"),
+        ("Waiting on them", "open", "slate", "their_turn"),
+        ("Scheduling", "open", "teal", "agreed"),
+        ("Interview scheduled", "open", "blue", "meeting"),
+        ("Interview done", "won", "green", "won"),
+        ("Declined", "lost", "red", "lost"),
+    ]),
+    "sales": ("Sales", "Prospects: from first email to a call, a proposal and a deal.", [
+        ("To contact", "open", "slate", "new"),
+        ("Contacted", "open", "blue", "contacted"),
+        ("Follow-up due", "open", "amber", "follow_up"),
+        ("Replied", "open", "violet", "replied"),
+        ("Get back to them", "open", "pink", "your_turn"),
+        ("Waiting on them", "open", "slate", "their_turn"),
+        ("Call to schedule", "open", "teal", "agreed"),
+        ("Call scheduled", "open", "blue", "meeting"),
+        ("Call done", "open", "violet", "meeting_done"),
+        ("Proposal sent", "open", "amber", None),
+        ("Won", "won", "green", "won"),
+        ("Lost", "lost", "red", "lost"),
+    ]),
+    "custom": ("Custom", "The basics only: add your own stages afterwards.", [
+        ("To contact", "open", "slate", "new"),
+        ("Contacted", "open", "blue", "contacted"),
+        ("Follow-up due", "open", "amber", "follow_up"),
+        ("Replied", "open", "violet", "replied"),
+        ("Won", "won", "green", "won"),
+        ("Lost", "lost", "red", "lost"),
+    ]),
+}
+DEFAULT_TEMPLATE = "interview"
+DEFAULT_STAGES = TEMPLATES[DEFAULT_TEMPLATE][2]
+# Generic name and kind used when a missing built-in stage is added later from the stage editor.
+ROLE_DEFAULTS = {
+    "new": ("To contact", "open"), "contacted": ("Contacted", "open"), "follow_up": ("Follow-up due", "open"),
+    "replied": ("Replied", "open"), "your_turn": ("Get back to them", "open"),
+    "their_turn": ("Waiting on them", "open"), "agreed": ("Scheduling", "open"),
+    "meeting": ("Meeting scheduled", "open"), "meeting_done": ("Meeting done", "open"),
+    "won": ("Won", "won"), "lost": ("Lost", "lost"),
 }
 
 CAMPAIGN_TEXT_FIELDS = ("name", "about_me", "the_ask", "why_them", "tone", "language", "model")
@@ -79,11 +125,23 @@ class CampaignForm:
         return clean
 
 
-def create_campaign(session: Session, values: dict) -> Campaign:
+def template_stages(session: Session, template: str) -> list[tuple]:
+    """Stages for a template key: "interview", "sales", "custom" or "saved:<id>"."""
+    if template in TEMPLATES:
+        return TEMPLATES[template][2]
+    if template.startswith("saved:") and template[6:].isdigit():
+        saved = session.get(PipelineTemplate, int(template[6:]))
+        if saved is not None:
+            return [(st["name"], st["kind"], st["color"], st.get("role")) for st in saved.stages]
+    raise ValidationError({"template": "Pick one of the pipeline templates."})
+
+
+def create_campaign(session: Session, values: dict, template: str = DEFAULT_TEMPLATE) -> Campaign:
+    stages = template_stages(session, template)
     campaign = Campaign(**values)
     session.add(campaign)
     session.flush()
-    for position, (name, kind, color, role) in enumerate(DEFAULT_STAGES):
+    for position, (name, kind, color, role) in enumerate(stages):
         session.add(
             Stage(
                 campaign_id=campaign.id,
@@ -235,3 +293,65 @@ def reorder_stages(session: Session, campaign_id: int, ordered_ids: list[int]) -
         stages[stage_id].position = position
         session.add(stages[stage_id])
     session.commit()
+
+
+# ---- Built-in stages missing from a campaign, and saved templates -------------------------------
+
+def missing_roles(session: Session, campaign_id: int) -> list[tuple[str, str]]:
+    """Built-in stage jobs this campaign doesn't have yet: [(role, suggested name)]."""
+    present = {s.system_role for s in get_stages(session, campaign_id)}
+    return [(role, ROLE_DEFAULTS[role][0]) for role in SYSTEM_ROLES if role not in present]
+
+
+def add_role_stage(session: Session, campaign_id: int, role: str) -> Stage:
+    """Add a missing built-in stage at its natural place in the pipeline order."""
+    stages = get_stages(session, campaign_id)
+    if role not in ROLE_DEFAULTS or role in {s.system_role for s in stages}:
+        raise ValidationError({"stage": "That automated stage can't be added here."})
+    name, kind = ROLE_DEFAULTS[role]
+    while any(s.name.casefold() == name.casefold() for s in stages):
+        name += " (auto)"
+    order = list(SYSTEM_ROLES)
+    # Insert before the first built-in stage whose job comes later in the standard order.
+    later = [s for s in stages if s.system_role and order.index(s.system_role) > order.index(role)]
+    position = later[0].position if later else len(stages)
+    for s in stages:
+        if s.position >= position:
+            s.position += 1
+            session.add(s)
+    used = {s.color for s in stages}
+    color = next((c for c in STAGE_COLORS if c not in used), "slate")
+    stage = Stage(campaign_id=campaign_id, name=name, kind=kind, color=color, system_role=role, position=position)
+    session.add(stage)
+    session.commit()
+    session.refresh(stage)
+    return stage
+
+
+def list_templates(session: Session) -> list[PipelineTemplate]:
+    return list(session.exec(select(PipelineTemplate).order_by(PipelineTemplate.name)))
+
+
+def save_template(session: Session, campaign_id: int, name: str) -> PipelineTemplate:
+    name = (name or "").strip()
+    if not name:
+        raise ValidationError({"template": "Give the template a name."})
+    if len(name) > 60:
+        raise ValidationError({"template": "Keep the template name under 60 characters."})
+    taken = {t.name.casefold() for t in list_templates(session)} | {n.casefold() for n, _, _ in TEMPLATES.values()}
+    if name.casefold() in taken:
+        raise ValidationError({"template": f"There is already a template called “{name}”."})
+    template = PipelineTemplate(name=name, stages=[
+        {"name": s.name, "kind": s.kind, "color": s.color, "role": s.system_role}
+        for s in get_stages(session, campaign_id)])
+    session.add(template)
+    session.commit()
+    session.refresh(template)
+    return template
+
+
+def delete_template(session: Session, template_id: int) -> None:
+    template = session.get(PipelineTemplate, template_id)
+    if template is not None:
+        session.delete(template)
+        session.commit()

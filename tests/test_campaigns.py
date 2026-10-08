@@ -15,7 +15,8 @@ def test_new_campaign_gets_default_stages(session, campaign):
     stages = svc.get_stages(session, campaign.id)
     assert [s.name for s in stages] == [n for n, *_ in svc.DEFAULT_STAGES]
     assert [s.position for s in stages] == list(range(len(stages)))
-    assert {s.system_role for s in stages} == set(SYSTEM_ROLES)
+    assert {s.system_role for s in stages} == {r for *_, r in svc.DEFAULT_STAGES}
+    assert {s.system_role for s in stages} <= set(SYSTEM_ROLES)
 
 
 @pytest.mark.parametrize("field,value", [
@@ -37,7 +38,7 @@ def test_form_validation_cleans_values():
 def test_add_open_stage_goes_before_closed_stages(session, campaign):
     svc.add_stage(session, campaign.id, "Interview booked")
     names = [s.name for s in svc.get_stages(session, campaign.id)]
-    assert names.index("Interview booked") == names.index("Accepted") - 1
+    assert names.index("Interview booked") == names.index("Interview done") - 1
 
 
 def test_add_closed_stage_goes_last(session, campaign):

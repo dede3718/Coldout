@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 from app.config import MODEL_CHOICES
 from app.db import get_session
 from app.models import Campaign, Contact, Enrollment, Message, Stage, utcnow
-from app.services import drafting
+from app.services import drafting, pipeline
 from app.services.drafting import DraftError
 from app.services.outlook import OutlookUnavailable
 from app.web import hx_events, redirect, render
@@ -48,7 +48,7 @@ def email_context(session: Session, enrollment: Enrollment) -> dict:
         "draft_cost": drafting.draft_cost(session, draft.id) if draft else 0.0,
         "is_follow_up": drafting.is_follow_up(session, enrollment), "email_history": history,
         # After a reply the conversation continues in Outlook: Claude only writes first emails and follow-ups.
-        "in_conversation": stage.system_role in ("replied", "won", "lost"), "stage": stage,
+        "in_conversation": stage.system_role in pipeline.CONVERSATION_ROLES, "stage": stage,
         "has_api_key": bool(drafting.api_key()),
         "model_label": MODEL_LABELS.get(drafting.campaign_model(campaign), drafting.campaign_model(campaign)),
     }
@@ -69,7 +69,7 @@ def email_section(enrollment_id: int, request: Request, session: SessionDep):
 async def write_draft(enrollment_id: int, request: Request, session: SessionDep,
                       instruction: Annotated[str, Form()] = ""):
     enrollment = _enrollment(session, enrollment_id)
-    if session.get(Stage, enrollment.stage_id).system_role in ("replied", "won", "lost"):
+    if session.get(Stage, enrollment.stage_id).system_role in pipeline.CONVERSATION_ROLES:
         return _section(request, session, enrollment, {"toast": (
             "They've already replied — answer from their email in Outlook instead.", "error")})
     writer = request.app.state.draft_writer

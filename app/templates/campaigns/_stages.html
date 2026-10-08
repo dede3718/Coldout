@@ -36,4 +36,19 @@
     </select>
     <button class="btn btn-small btn-secondary">{{ icon('plus', 14) }} Add</button>
   </form>
+  {% if missing_roles %}
+  <form class="stage-add" hx-post="/campaigns/{{ campaign.id }}/stages/role" hx-target="#stage-editor" hx-swap="outerHTML">
+    <select name="role" aria-label="Automated stage to add">
+      {% for role, name in missing_roles %}<option value="{{ role }}">{{ name }} — {{ role_labels[role] | lower }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-small btn-secondary">{{ icon('lock', 14) }} Add automated</button>
+  </form>
+  {% endif %}
+  <details class="save-template">
+    <summary>Save these stages as a template…</summary>
+    <form class="stage-add" hx-post="/campaigns/{{ campaign.id }}/templates" hx-target="#stage-editor" hx-swap="outerHTML">
+      <input name="name" placeholder="Template name, e.g. Partnerships" maxlength="60" aria-label="Template name" required>
+      <button class="btn btn-small btn-secondary">Save template</button>
+    </form>
+  </details>
 </div>

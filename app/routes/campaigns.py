@@ -56,21 +56,41 @@ def campaign_list(request: Request, session: SessionDep, archived: bool = False)
     })
 
 
+def _template_choices(session: Session) -> list[dict]:
+    """Built-in templates first, then the ones you saved, for the new-campaign page."""
+    choices = [{"key": key, "name": name, "description": description, "saved_id": None,
+                "stages": [{"name": n, "color": c, "role": r} for n, _k, c, r in stages]}
+               for key, (name, description, stages) in svc.TEMPLATES.items()]
+    for t in svc.list_templates(session):
+        choices.append({"key": f"saved:{t.id}", "name": t.name, "description": "Saved from one of your campaigns.",
+                        "saved_id": t.id, "stages": t.stages})
+    return choices
+
+
+def _new_form(request: Request, session: Session, form: CampaignForm, template: str, status_code: int = 200):
+    return render(request, "campaigns/form.html", {
+        "form": form, "campaign": None, "nav": "campaigns",
+        "templates": _template_choices(session), "chosen_template": template,
+    }, status_code=status_code)
+
+
 @router.get("/campaigns/new")
-def campaign_new(request: Request):
-    return render(request, "campaigns/form.html", {"form": CampaignForm(), "campaign": None,
-                                                   "nav": "campaigns"})
+def campaign_new(request: Request, session: SessionDep):
+    return _new_form(request, session, CampaignForm(), svc.DEFAULT_TEMPLATE)
 
 
 @router.post("/campaigns")
 async def campaign_create(request: Request, session: SessionDep):
-    form = _form_from_request(await request.form())
+    data = await request.form()
+    form = _form_from_request(data)
+    template = str(data.get("template") or svc.DEFAULT_TEMPLATE)
     try:
         values = form.validate()
-    except ValidationError:
-        return render(request, "campaigns/form.html",
-                      {"form": form, "campaign": None, "nav": "campaigns"}, status_code=422)
-    campaign = svc.create_campaign(session, values)
+        svc.template_stages(session, template)  # unknown or deleted template -> error
+    except ValidationError as e:
+        form.errors = {**form.errors, **e.errors}
+        return _new_form(request, session, form, template, status_code=422)
+    campaign = svc.create_campaign(session, values, template)
     return redirect(f"/campaigns/{campaign.id}", f"Campaign “{campaign.name}” created.")
 
 
@@ -120,6 +140,7 @@ def campaign_restore(campaign_id: int, session: SessionDep):
 def _stage_ctx(session: Session, campaign: Campaign) -> dict:
     return {"stages": svc.get_stages(session, campaign.id),
             "counts": svc.stage_counts(session, campaign.id), "role_labels": svc.ROLE_LABELS,
+            "missing_roles": svc.missing_roles(session, campaign.id),
             "ai_cost": drafting.campaign_cost(session, campaign.id)}
 
 
@@ -178,3 +199,31 @@ async def stage_reorder(campaign_id: int, request: Request, session: SessionDep)
         msg = e.errors["stage"] if isinstance(e, ValidationError) else "Invalid order."
         return _stage_editor(request, session, campaign, msg, "error")
     return _stage_editor(request, session, campaign, "Stage order saved.")
+
+
+@router.post("/campaigns/{campaign_id}/stages/role")
+def stage_add_role(campaign_id: int, request: Request, session: SessionDep, role: Annotated[str, Form()] = ""):
+    """Add a built-in (automated) stage the campaign doesn't have yet."""
+    campaign = _get_campaign(session, campaign_id)
+    try:
+        stage = svc.add_role_stage(session, campaign_id, role)
+    except ValidationError as e:
+        return _stage_editor(request, session, campaign, e.errors["stage"], "error")
+    return _stage_editor(request, session, campaign, f"Automated stage “{stage.name}” added. You can rename it.")
+
+
+@router.post("/campaigns/{campaign_id}/templates")
+def template_save(campaign_id: int, request: Request, session: SessionDep, name: Annotated[str, Form()] = ""):
+    campaign = _get_campaign(session, campaign_id)
+    try:
+        template = svc.save_template(session, campaign_id, name)
+    except ValidationError as e:
+        return _stage_editor(request, session, campaign, e.errors["template"], "error")
+    return _stage_editor(request, session, campaign,
+                         f"Saved as template “{template.name}”. Pick it when you create a campaign.")
+
+
+@router.post("/templates/{template_id}/delete")
+def template_delete(template_id: int, session: SessionDep):
+    svc.delete_template(session, template_id)
+    return redirect("/campaigns/new", "Template deleted. Campaigns made from it keep their stages.")
