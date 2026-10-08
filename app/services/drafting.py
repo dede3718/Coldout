@@ -252,13 +252,25 @@ def draft_cost(session: Session, message_id: int) -> float:
     return sum(c.cost_usd for c in session.exec(select(AiCall).where(AiCall.message_id == message_id)))
 
 
+DRAFT_PURPOSES = ("draft", "follow_up")
+
+
 def campaign_cost(session: Session, campaign_id: int) -> tuple[float, int]:
-    calls = session.exec(select(AiCall).where(AiCall.campaign_id == campaign_id)).all()
+    """Claude drafting cost in one campaign: (dollars, drafts)."""
+    calls = session.exec(select(AiCall).where(AiCall.campaign_id == campaign_id,
+                                              AiCall.purpose.in_(DRAFT_PURPOSES))).all()
     return sum(c.cost_usd for c in calls), len(calls)
 
 
 def total_cost(session: Session) -> tuple[float, int]:
-    calls = session.exec(select(AiCall)).all()
+    """Claude drafting cost, all campaigns: (dollars, drafts)."""
+    calls = session.exec(select(AiCall).where(AiCall.purpose.in_(DRAFT_PURPOSES))).all()
+    return sum(c.cost_usd for c in calls), len(calls)
+
+
+def jev_cost(session: Session) -> tuple[float, int]:
+    """Jev reply sorting, all campaigns: (dollars, replies sorted)."""
+    calls = session.exec(select(AiCall).where(AiCall.purpose == "reply_sort")).all()
     return sum(c.cost_usd for c in calls), len(calls)
 
 

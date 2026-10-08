@@ -95,6 +95,7 @@
           <span class="email-subject">{{ m.subject or "(no subject)" }}</span>
           <span class="muted small nowrap">{{ m.sent_at | localtime('%d %b') }}</span>
         </summary>
+        {% if verdicts.get(m.id) %}<p class="jev-note">Jev: {{ verdicts[m.id].text }}</p>{% endif %}
         <pre class="email-body">{{ m.body }}</pre>
       </details>
       {% else %}

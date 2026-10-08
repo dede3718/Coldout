@@ -1,0 +1,57 @@
+{# Replaced as a whole after each decision, and refreshed when contacts change elsewhere (undo, drag). #}
+{% if oob %}<template><span class="nav-count" id="needs-you-count" hx-swap-oob="true" {% if not count %}hidden{% endif %}>{{ count }}</span></template>{% endif %}
+<div id="inbox-list" hx-get="/inbox/list" hx-trigger="contactsChanged from:body" hx-swap="outerHTML"
+     hx-disinherit="*">
+  {% if reviews %}
+  <div class="callout callout-info">
+    <p>{{ reviews }} email{{ "s" if reviews != 1 }} from people in several campaigns need you to pick the campaign.
+      <a href="/sync">Open Outlook sync</a></p>
+  </div>
+  {% endif %}
+
+  {% if items %}
+  <div class="decision-list">
+    {% for item in items %}
+    <section class="panel decision">
+      <div class="decision-head">
+        <h3><button type="button" class="link-btn" hx-get="/enrollments/{{ item.enrollment.id }}/panel"
+                    hx-target="#drawer-body" hx-swap="innerHTML">{{ item.name }}</button></h3>
+        <span class="muted small">{{ item.campaign.name }}</span>
+        {% if item.reply %}<span class="muted small">· replied {{ item.reply.sent_at | timeago }}</span>{% endif %}
+      </div>
+      {% if item.reply and item.reply.body %}
+      <pre class="decision-reply">{{ item.reply.body }}</pre>
+      {% elif item.reply %}
+      <p class="muted small">“{{ item.reply.subject or "(no subject)" }}” — the text of this reply wasn't read.</p>
+      {% endif %}
+      <p class="decision-why muted">
+        {% if item.verdict %}<strong>Jev's reading:</strong> {{ item.verdict.summary() }}.<br>{% endif %}
+        Waiting for you because: {{ item.reason }}.
+      </p>
+      <div class="decision-actions">
+        {% for st in item.choices %}
+        <button type="button" class="btn btn-small {{ 'btn-primary' if st.id == item.suggested_stage_id else 'btn-secondary' }}"
+                hx-post="/inbox/{{ item.enrollment.id }}/move" hx-vals='{"stage_id": "{{ st.id }}"}'
+                hx-target="#inbox-list" hx-swap="outerHTML" hx-disabled-elt="this"
+                {% if st.id == item.suggested_stage_id %}title="Jev's suggestion"{% endif %}>
+          {% if st.id == item.suggested_stage_id %}✓ {% endif %}{{ st.name }}</button>
+        {% endfor %}
+        {% if item.other_stages %}
+        <form class="decision-other" hx-post="/inbox/{{ item.enrollment.id }}/move" hx-target="#inbox-list" hx-swap="outerHTML">
+          <select name="stage_id" aria-label="Other stage for {{ item.name }}">
+            {% for st in item.other_stages %}<option value="{{ st.id }}">{{ st.name }}</option>{% endfor %}
+          </select>
+          <button class="btn btn-small btn-ghost">Move</button>
+        </form>
+        {% endif %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+  {% elif not reviews %}
+  <div class="empty-state">
+    <h2>Nothing needs you right now</h2>
+    <p class="muted">When a reply comes in that Jev doesn't sort by itself, it shows up here.</p>
+  </div>
+  {% endif %}
+</div>

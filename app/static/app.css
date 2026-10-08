@@ -486,3 +486,21 @@ tr.is-ignored .map-header, tr.is-ignored .map-samples { opacity: .45; text-decor
 .editor-extra summary { cursor: pointer; color: var(--accent); font-size: .9rem; padding: 6px 0; }
 .editor-extra > p { margin: 2px 0 10px; }
 .stage-offer { display: grid; gap: 4px; justify-items: start; margin-bottom: 10px; }
+
+/* ---- Needs you (reply decisions) ---- */
+.nav-count { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent);
+  color: var(--accent-text); font-size: .72rem; font-weight: 700; display: inline-grid; place-items: center; }
+.jev-note { margin: 2px 0 6px; font-size: .82rem; color: var(--text-muted); }
+.decision-list { display: grid; gap: 14px; }
+.decision { padding: 16px; display: grid; gap: 10px; }
+.decision-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.decision-head h3 { margin: 0; font-size: 1rem; }
+.decision-reply { white-space: pre-wrap; margin: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); font: inherit; font-size: .92rem; max-height: 220px; overflow: auto; }
+.decision-why { margin: 0; font-size: .88rem; }
+.decision-why strong { color: var(--text); }
+.decision-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.decision-actions .btn { min-height: 38px; }
+.decision-actions select { min-height: 38px; }
+.decision-other { display: flex; gap: 6px; align-items: center; }
+.nav-count[hidden] { display: none; }

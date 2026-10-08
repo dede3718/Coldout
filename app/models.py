@@ -192,7 +192,7 @@ class AiCall(Timestamped, table=True):
     campaign_id: int = Field(foreign_key="campaign.id", index=True)
     enrollment_id: Optional[int] = Field(default=None, foreign_key="enrollment.id", index=True)
     message_id: Optional[int] = Field(default=None, foreign_key="message.id", index=True)
-    purpose: str = "draft"  # draft | follow_up
+    purpose: str = "draft"  # draft | follow_up (Claude) | reply_sort (Jev)
     model: str
     input_tokens: int = 0
     output_tokens: int = 0

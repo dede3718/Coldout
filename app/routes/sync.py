@@ -75,7 +75,8 @@ def _run(request: Request, session: Session) -> tuple[str, str]:
     if not settings["enabled"]:
         return "Connect Outlook first (Outlook sync page).", "error"
     try:
-        report = mail_sync.run_sync(session, request.app.state.mail_source_factory)
+        report = mail_sync.run_sync(session, request.app.state.mail_source_factory,
+                                    sorter=request.app.state.reply_sorter)
     except RuntimeError as e:
         return str(e), "error"
     except OutlookUnavailable as e:
@@ -94,9 +95,10 @@ def sync_run(request: Request, session: SessionDep):
 
 
 @router.post("/sync/review/{event_id}")
-def sync_review(event_id: int, session: SessionDep, enrollment_id: Annotated[str, Form()] = ""):
+def sync_review(event_id: int, request: Request, session: SessionDep, enrollment_id: Annotated[str, Form()] = ""):
     row = session.get(MailEvent, event_id)
     if row is None or row.status != "needs_review":
         raise HTTPException(404, "This email was already handled")
-    action = mail_sync.resolve_review(session, row, int(enrollment_id) if enrollment_id.isdigit() else None)
+    action = mail_sync.resolve_review(session, row, int(enrollment_id) if enrollment_id.isdigit() else None,
+                                      sorter=request.app.state.reply_sorter)
     return redirect("/sync", f"Done: {action}.")
