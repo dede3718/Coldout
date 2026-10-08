@@ -345,3 +345,39 @@ def test_import_commit_with_invalid_mapping_shows_error(client, campaign):
     map_url = r.headers["location"]
     r = client.post(map_url, data={"col_0": "company", "col_1": "extra", "strategy": "fill"})
     assert r.status_code == 422 and "at least one column" in r.text
+
+
+
+# ---- All contacts: bulk delete ------------------------------------------------------------------
+
+def test_all_contacts_bulk_delete_and_undo(client, session, campaign):
+    import json
+    from app.models import Contact
+    from app.services import contacts as csvc
+    from app.services.contacts import ContactForm
+    people = []
+    for name in ("Ana", "Ben", "Cleo"):
+        clean = ContactForm.from_mapping({"first_name": name, "email": f"{name.lower()}@x.example"}).validate()
+        contact = csvc.apply_to_contact(session, Contact(), clean, "overwrite")
+        csvc.enroll(session, campaign.id, contact)
+        session.commit()
+        people.append(contact)
+    html = client.get("/contacts").text
+    assert "data-select-all" in html and f'data-select-id="{people[0].id}"' in html and "Delete contacts" in html
+    r = client.post("/contacts/bulk-delete", data={"ids": [str(people[0].id), str(people[1].id)]})
+    events = json.loads(r.headers["HX-Trigger"])
+    assert events["toast"]["message"] == "2 contacts deleted from all contacts and campaigns."
+    undo_url = events["toast"]["action"]["url"]
+    page = client.get("/contacts/rows").text
+    assert "Ana" not in page and "Ben" not in page and "Cleo" in page
+    assert "Ana" not in client.get(f"/campaigns/{campaign.id}/rows").text
+    r = client.post(undo_url)
+    assert json.loads(r.headers["HX-Trigger"])["toast"]["message"] == "2 contacts restored."
+    assert "Ana" in client.get("/contacts/rows").text and "Ben" in client.get("/contacts/rows").text
+    r = client.post(undo_url)  # a token works once
+    assert "Too late" in r.headers["HX-Trigger"]
+
+
+def test_bulk_delete_with_nothing_selected(client):
+    r = client.post("/contacts/bulk-delete", data={"ids": ["abc"]})
+    assert "Select at least one contact." in r.headers["HX-Trigger"]

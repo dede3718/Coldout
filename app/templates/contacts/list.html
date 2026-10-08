@@ -25,10 +25,16 @@
 
 <div class="table-wrap">
   <table class="data-table">
-    <thead><tr><th>Name</th><th>Company</th><th class="col-optional">Role</th><th>Campaigns</th></tr></thead>
+    <thead><tr><th class="select-cell"><input type="checkbox" data-select-all aria-label="Select all visible contacts"></th><th>Name</th><th>Company</th><th class="col-optional">Role</th><th>Campaigns</th></tr></thead>
     <tbody id="rows" hx-get="/contacts/rows" hx-include="#table-filters" hx-trigger="contactsChanged from:body">
       {% include "contacts/_list_rows.html" %}
     </tbody>
   </table>
 </div>
+
+<form class="bulk-bar" id="bulk-bar" hidden hx-post="/contacts/bulk-delete" hx-swap="none">
+  <span class="bulk-count"><strong data-selected-count>0</strong> selected</span>
+  <button class="btn btn-small btn-danger-ghost" type="button" data-bulk-delete>Delete contacts</button>
+  <button class="btn btn-small btn-ghost" type="button" data-clear-selection>Clear</button>
+</form>
 {% endblock %}

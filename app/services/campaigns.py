@@ -297,18 +297,41 @@ def reorder_stages(session: Session, campaign_id: int, ordered_ids: list[int]) -
 
 # ---- Built-in stages missing from a campaign, and saved templates -------------------------------
 
-def missing_roles(session: Session, campaign_id: int) -> list[tuple[str, str]]:
-    """Built-in stage jobs this campaign doesn't have yet: [(role, suggested name)]."""
+def stages_to_add(session: Session, campaign_id: int) -> list[dict]:
+    """Per built-in template: the automatic stages this campaign lacks, e.g. to upgrade an older campaign.
+
+    Only templates that would add something are listed; "custom" never adds anything.
+    """
     present = {s.system_role for s in get_stages(session, campaign_id)}
-    return [(role, ROLE_DEFAULTS[role][0]) for role in SYSTEM_ROLES if role not in present]
+    offers = []
+    for key in ("interview", "sales"):
+        name, _description, stages = TEMPLATES[key]
+        missing = [(n, c, r) for n, _k, c, r in stages if r and r not in present]
+        if missing:
+            offers.append({"key": key, "name": name, "stages": [n for n, _c, _r in missing]})
+    return offers
 
 
-def add_role_stage(session: Session, campaign_id: int, role: str) -> Stage:
+def add_template_stages(session: Session, campaign_id: int, template: str) -> list[Stage]:
+    """Add the automatic stages of a built-in template that this campaign doesn't have yet."""
+    if template not in ("interview", "sales"):
+        raise ValidationError({"stage": "Pick the Interview or Sales stages."})
+    present = {s.system_role for s in get_stages(session, campaign_id)}
+    added = [add_role_stage(session, campaign_id, role, name, color)
+             for name, _k, color, role in TEMPLATES[template][2] if role and role not in present]
+    if not added:
+        raise ValidationError({"stage": "This campaign already has all of those stages."})
+    return added
+
+
+def add_role_stage(session: Session, campaign_id: int, role: str, name: str | None = None,
+                   color: str | None = None) -> Stage:
     """Add a missing built-in stage at its natural place in the pipeline order."""
     stages = get_stages(session, campaign_id)
     if role not in ROLE_DEFAULTS or role in {s.system_role for s in stages}:
         raise ValidationError({"stage": "That automated stage can't be added here."})
-    name, kind = ROLE_DEFAULTS[role]
+    default_name, kind = ROLE_DEFAULTS[role]
+    name = name or default_name
     while any(s.name.casefold() == name.casefold() for s in stages):
         name += " (auto)"
     order = list(SYSTEM_ROLES)
@@ -319,8 +342,9 @@ def add_role_stage(session: Session, campaign_id: int, role: str) -> Stage:
         if s.position >= position:
             s.position += 1
             session.add(s)
-    used = {s.color for s in stages}
-    color = next((c for c in STAGE_COLORS if c not in used), "slate")
+    if color is None:
+        used = {s.color for s in stages}
+        color = next((c for c in STAGE_COLORS if c not in used), "slate")
     stage = Stage(campaign_id=campaign_id, name=name, kind=kind, color=color, system_role=role, position=position)
     session.add(stage)
     session.commit()

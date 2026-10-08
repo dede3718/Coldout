@@ -360,6 +360,14 @@
       if (ok) htmx.ajax("POST", bulkBar().getAttribute("hx-post"), { values: { action: "remove", ids: [...selected] }, swap: "none" });
     }
   });
+  document.addEventListener("click", async (e) => {
+    if (!e.target.closest("[data-bulk-delete]")) return;
+    const n = selected.size;
+    const ok = await askConfirm({ dataset: {
+      confirm: `Delete ${n} contact${n > 1 ? "s" : ""} from all contacts and every campaign? You can undo right after.`,
+      confirmOk: `Delete ${n} contact${n > 1 ? "s" : ""}` } });
+    if (ok) htmx.ajax("POST", bulkBar().getAttribute("hx-post"), { values: { ids: [...selected] }, swap: "none" });
+  });
   // The Move button submits the bar; add the selected ids to that request.
   document.body.addEventListener("htmx:configRequest", (e) => {
     if (e.detail.elt === bulkBar()) e.detail.parameters.ids = [...selected];
