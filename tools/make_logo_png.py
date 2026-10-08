@@ -44,12 +44,10 @@ def render() -> Image.Image:
         for p in points:  # round caps and joins
             draw.ellipse([p[0] - w / 2, p[1] - w / 2, p[0] + w / 2, p[1] + w / 2], fill="white")
 
-    for k in range(6):
+    for k in range(6):  # same arm as in logo.svg, rotated six times around the centre
         angle = 60 * k
-        stroke([point(0, -62, angle), point(0, -172, angle)], 28)
-        stroke([point(-42, -156, angle), point(0, -114, angle), point(42, -156, angle)], 28)
-    hexagon = [(0, -36), (31.2, -18), (31.2, 18), (0, 36), (-31.2, 18), (-31.2, -18), (0, -36)]
-    stroke([point(x, y, 0) for x, y in hexagon], 22)
+        stroke([point(0, 0, angle), point(0, -176, angle)], 28)
+        stroke([point(-54, -138, angle), point(0, -84, angle), point(54, -138, angle)], 28)
     return img.resize((512, 512), Image.LANCZOS)
 
 
