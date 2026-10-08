@@ -8,7 +8,7 @@
     // Apply the saved theme before first paint to avoid a flash.
     try { const t = localStorage.getItem("coldout-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
   </script>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f5bd5'/%3E%3Ctext x='16' y='22' font-family='Segoe UI,sans-serif' font-size='18' font-weight='700' fill='white' text-anchor='middle'%3EC%3C/text%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="{{ static_url('logo.svg') }}">
   <link rel="stylesheet" href="{{ static_url('app.css') }}">
   <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" defer></script>
@@ -18,7 +18,7 @@
   <div class="shell">
     <aside class="sidebar">
       <a class="brand" href="/campaigns">
-        <span class="brand-mark">C</span><span class="brand-name">Coldout</span>
+        <img class="brand-mark" src="{{ static_url('logo.svg') }}" alt="" width="30" height="30"><span class="brand-name">Coldout</span>
       </a>
       <nav class="nav">
         <a href="/campaigns" class="nav-link {% if nav == 'campaigns' %}active{% endif %}">
