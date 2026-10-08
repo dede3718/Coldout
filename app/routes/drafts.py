@@ -116,6 +116,19 @@ async def open_in_outlook(message_id: int, request: Request, session: SessionDep
         "Opened in Outlook. Check it and press Send there, and leave classic Outlook open until it's sent — Coldout will notice.", "success")})
 
 
+@router.post("/messages/{message_id}/opened")
+def mark_opened(message_id: int, request: Request, session: SessionDep,
+                subject: Annotated[str | None, Form()] = None, body: Annotated[str | None, Form()] = None):
+    """The browser opened the draft in the default mail app (the new Outlook) via a mailto: link."""
+    draft = _draft(session, message_id)
+    _apply_edits(draft, subject, body)
+    draft.status = "approved"
+    session.add(draft)
+    session.commit()
+    return _section(request, session, _enrollment(session, draft.enrollment_id), {"toast": (
+        "Opened in Outlook. Check it and press Send there — Coldout will notice once it's sent.", "success")})
+
+
 @router.post("/messages/{message_id}/copied")
 def mark_copied(message_id: int, request: Request, session: SessionDep,
                 subject: Annotated[str | None, Form()] = None, body: Annotated[str | None, Form()] = None):

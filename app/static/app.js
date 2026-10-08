@@ -529,6 +529,28 @@
   });
 
   // ---- Email drafts ----------------------------------------------------------------------
+  // "Open in Outlook": a mailto: link opens a new email in the default mail app (the new Outlook) with
+  // recipient, subject and text filled in. Then tell Coldout the draft was used (also saves edits).
+  const MAILTO_SAFE_LENGTH = 1900;  // longer links may get cut off by Windows or the mail app
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-mail-app]");
+    if (!btn) return;
+    const form = document.getElementById("draft-form");
+    const enc = (text) => encodeURIComponent(text.replace(/\r?\n/g, "\r\n"));
+    const to = btn.dataset.to.replace(/[?&#%\s]/g, encodeURIComponent);  // keep "@" readable for mail apps
+    const url = `mailto:${to}?subject=${enc(form.elements.subject.value)}`
+      + `&body=${enc(form.elements.body.value)}`;
+    const link = Object.assign(document.createElement("a"), { href: url });
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    htmx.ajax("POST", btn.dataset.usedUrl, {
+      target: "#email-section", swap: "outerHTML", values: Object.fromEntries(new FormData(form)),
+    }).then(() => {
+      if (url.length > MAILTO_SAFE_LENGTH) toast("This email is long. If the text looks cut off in Outlook, use “Copy text” and paste it instead.", "error");
+    });
+  });
+
   // "Copy text": put the message on the clipboard, then tell Coldout the draft was used (also saves edits).
   document.addEventListener("click", async (e) => {
     const btn = e.target.closest("[data-copy-draft]");

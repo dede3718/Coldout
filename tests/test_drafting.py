@@ -285,3 +285,19 @@ def test_body_goes_above_the_signature():
     out = insert_above_signature(existing, "<p>Hi</p>")
     assert out.index("<p>Hi</p>") < out.index('class="sig"') and out.startswith('<html><body lang="FR-CH"><p>Hi</p>')
     assert insert_above_signature("", "<p>Hi</p>") == "<p>Hi</p>"
+
+
+def test_open_in_new_outlook_via_mail_link(client, session, campaign, compose, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-000000000000000000000")
+    _, enrollment = add(session, campaign)
+    r = client.post(f"/enrollments/{enrollment.id}/draft")
+    draft = session.exec(select(Message)).one()
+    # Main button opens the default mail app (new Outlook) from the browser; classic Outlook is the fallback link.
+    assert 'data-mail-app data-to="ana@roastery.example"' in r.text
+    assert f'data-used-url="/messages/{draft.id}/opened"' in r.text
+    assert f'hx-post="/messages/{draft.id}/outlook"' in r.text and "Use classic Outlook instead" in r.text
+    r = client.post(f"/messages/{draft.id}/opened", data={"subject": "Final", "body": "Final text"})
+    session.refresh(draft)
+    assert draft.status == "approved" and (draft.subject, draft.body) == ("Final", "Final text")
+    assert compose.opened == []  # classic Outlook not involved
+    assert "Used — waiting for it to be sent" in r.text and events(r)["toast"]["kind"] == "success"
