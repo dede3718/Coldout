@@ -41,8 +41,8 @@ class FakeOutlook:
         self.asked_since = since
         return [e for e in self.emails if e.sent_at >= since]
 
-    def received_since(self, since):
-        self.asked_since_in = since
+    def received_since(self, since, known_senders=None, read_text=False):
+        self.asked_since_in, self.known_senders, self.read_text = since, known_senders, read_text
         return [e for e in self.received if e.received_at >= since]
 
 
