@@ -8,7 +8,7 @@
 
   {% if not contact.email %}
   <p class="hint">Add an email address under Details to draft an email.</p>
-  {% elif in_conversation and not draft %}
+  {% elif in_conversation and not draft and mode != "reply" %}
   <div class="conversation-note">
     <p>{% if stage.system_role == "replied" %}They've replied, so this is a conversation now.{% else %}This contact is in “{{ stage.name }}”.{% endif %}
       Answer from their email in Outlook, so everything stays in one thread. Coldout will still record what you send.</p>
@@ -22,15 +22,16 @@
   <form class="draft-start" hx-post="/enrollments/{{ enrollment.id }}/draft" hx-target="#email-section"
         hx-swap="outerHTML" hx-disabled-elt="find button">
     <label class="field">
-      <span class="label-hint">Anything specific for this email? <span class="muted">(optional)</span></span>
+      <span class="label-hint">{{ "What should the reply say?" if mode == "reply" else "Anything specific for this email?" }} <span class="muted">(optional)</span></span>
       <input type="text" name="instruction" maxlength="500" autocomplete="off" value="{{ instruction or '' }}"
-             placeholder="{{ 'e.g. offer written answers instead of a call' if is_follow_up else 'e.g. mention their new plant in Ghana' }}">
+             placeholder="{{ 'e.g. yes to Thursday 10:00, and the interview is anonymous' if mode == 'reply' else ('e.g. offer written answers instead of a call' if is_follow_up else 'e.g. mention their new plant in Ghana') }}">
     </label>
     <button class="btn btn-primary" type="submit">
-      <span class="when-idle">{{ icon('sparkle', 16) }} {{ "Draft follow-up" if is_follow_up else "Draft email" }}</span>
+      <span class="when-idle">{{ icon('sparkle', 16) }} {{ "Draft reply" if mode == "reply" else ("Draft follow-up" if is_follow_up else "Draft email") }}</span>
       <span class="when-busy">Claude is writing… (about 10 s)</span>
     </button>
   </form>
+  {% if mode == "reply" %}<p class="hint">Claude reads their last email and answers it. You then paste the reply into Outlook, so it stays in the same thread.</p>{% endif %}
   {% else %}
   <form class="draft-editor" id="draft-form" hx-post="/messages/{{ draft.id }}/save"
         hx-trigger="input delay:700ms, change" hx-target="#draft-save-state" hx-swap="innerHTML" hx-sync="this:replace">
@@ -38,7 +39,7 @@
       {% if draft.status == "approved" %}
       <span class="badge badge-ok">Used — waiting for it to be sent</span>
       {% else %}
-      <span class="badge">{{ "Follow-up draft" if is_follow_up else "Draft" }}</span>
+      <span class="badge">{{ "Reply draft" if mode == "reply" else ("Follow-up draft" if is_follow_up else "Draft") }}</span>
       {% endif %}
       <span class="muted small" id="draft-save-state" aria-live="polite"></span>
     </div>
@@ -52,15 +53,20 @@
     </label>
   </form>
   <div class="draft-actions">
+    {% if mode == "reply" %}
+    <button type="button" class="btn btn-primary" data-copy-draft
+            data-copied-url="/messages/{{ draft.id }}/copied">Copy reply</button>
+    {% else %}
     <button type="button" class="btn btn-primary" data-mail-app data-to="{{ contact.email }}"
             data-used-url="/messages/{{ draft.id }}/opened">✉ Open in Outlook</button>
     <button type="button" class="btn btn-secondary" data-copy-draft
             data-copied-url="/messages/{{ draft.id }}/copied">Copy text</button>
+    {% endif %}
     <button type="button" class="btn btn-ghost" data-discard hx-post="/messages/{{ draft.id }}/discard"
             hx-target="#email-section" hx-swap="outerHTML"
             data-confirm="Discard this draft?" data-confirm-ok="Discard">{{ icon('trash', 14) }} Discard</button>
   </div>
-  {% if not in_conversation %}
+  {% if not in_conversation or mode == "reply" %}
   <details class="regenerate" {% if instruction %}open{% endif %}>
     <summary>Rewrite with Claude…</summary>
     <form hx-post="/enrollments/{{ enrollment.id }}/draft" hx-target="#email-section" hx-swap="outerHTML"
@@ -76,11 +82,16 @@
     </form>
   </details>
   {% endif %}
+  {% if mode == "reply" %}
+  <p class="hint">Coldout never sends anything. Copy the reply, click <strong>Reply</strong> on their email in Outlook and paste it.
+    Once it's in your Sent Items, Outlook sync moves them to “Waiting on them”.</p>
+  {% else %}
   <p class="hint">Coldout never sends anything. “Open in Outlook” fills in a new email in your Outlook for you to
     check and send; once it's in your Sent Items, Outlook sync moves the contact along.
     <button type="button" class="link-btn" hx-post="/messages/{{ draft.id }}/outlook" hx-include="#draft-form"
             hx-target="#email-section" hx-swap="outerHTML" hx-disabled-elt="this">Use classic Outlook instead</button>
     (keeps formatting and your signature).</p>
+  {% endif %}
   {% endif %}
 
   {% if email_history %}

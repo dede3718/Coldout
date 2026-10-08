@@ -78,6 +78,7 @@ class Campaign(Timestamped, table=True):
     max_follow_ups: int = 2
     model: str = DEFAULT_MODEL
     example_emails: str = ""  # 1-3 emails whose style the drafts should follow (part of the cached brief)
+    booking_link: str = ""    # Bookings / Calendly page offered in replies once someone agrees
     custom_fields: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     archived_at: Optional[datetime] = None
 
@@ -225,7 +226,7 @@ class AiCall(Timestamped, table=True):
     campaign_id: int = Field(foreign_key="campaign.id", index=True)
     enrollment_id: Optional[int] = Field(default=None, foreign_key="enrollment.id", index=True)
     message_id: Optional[int] = Field(default=None, foreign_key="message.id", index=True)
-    purpose: str = "draft"  # draft | follow_up (Claude) | reply_sort (Jev)
+    purpose: str = "draft"  # draft | follow_up | reply (Claude) | reply_sort (Jev)
     model: str
     input_tokens: int = 0
     output_tokens: int = 0

@@ -57,6 +57,13 @@
         </div>
       </div>
       <div class="field">
+        <label for="booking_link">Booking link <span class="label-hint">— optional: your Bookings or Calendly page</span></label>
+        <input id="booking_link" name="booking_link" type="url" value="{{ form.booking_link }}" maxlength="300"
+               placeholder="https://outlook.office.com/bookwithme/…" {% if form.errors.booking_link %}aria-invalid="true"{% endif %}>
+        <p class="hint">Offered in replies once someone agrees, so they can pick a free slot themselves.</p>
+        {{ field_error(form, 'booking_link') }}
+      </div>
+      <div class="field">
         <label for="example_emails">Example emails <span class="label-hint">— optional, 1 to 3 emails whose style you like</span></label>
         <textarea id="example_emails" name="example_emails" rows="6" maxlength="8000"
                   placeholder="Paste emails you wrote or received that have the right tone and length. Separate them with a line of dashes (---)."
