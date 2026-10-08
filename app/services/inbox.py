@@ -109,11 +109,30 @@ def decisions(session: Session) -> list[DecisionItem]:
 
 
 def needs_you_count(engine) -> int:
-    """For the sidebar badge: replies to decide + emails waiting for a campaign choice."""
+    """For the sidebar badge: replies to decide + emails waiting for a campaign choice + referrals."""
+    from app.services import referrals
     with Session(engine) as session:
         replies = len(_waiting_rows(session))
         reviews = session.exec(select(func.count(MailEvent.id)).where(MailEvent.status == "needs_review")).one()
-    return replies + reviews
+        suggested = len(referrals.pending(session))
+    return replies + reviews + suggested
+
+
+@dataclass
+class ReferralItem:
+    referral: "object"
+    referrer_name: str
+    campaign: Campaign
+
+
+def referral_items(session: Session) -> list[ReferralItem]:
+    from app.services import referrals
+    items = []
+    for r in referrals.pending(session):
+        enrollment = session.get(Enrollment, r.enrollment_id)
+        items.append(ReferralItem(r, display_name(session.get(Contact, enrollment.contact_id)),
+                                  session.get(Campaign, enrollment.campaign_id)))
+    return items
 
 
 def review_count(session: Session) -> int:

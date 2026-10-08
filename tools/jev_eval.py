@@ -47,6 +47,33 @@ CASES = [
 ]
 
 
+# Referral address picking: (reply text, the address Jev should pick, or None)
+REFERRAL_CASES = [
+    ("I'm not the right person. Please contact my colleague Maria Gomez at maria.gomez@coop.example.",
+     "maria.gomez@coop.example"),
+    ("Thanks! I've copied our assistant (office@coop.example). Our head of sourcing, Peter Lang "
+     "(p.lang@coop.example), is the one you should talk to.", "p.lang@coop.example"),
+    ("Happy to help, you can also reach me directly at ana.private@mail.example.", None),
+    ("Bitte wenden Sie sich an Herrn Keller: keller@roesterei.example (in Kopie: info@roesterei.example).",
+     "keller@roesterei.example"),
+]
+
+
+def check_referrals(sorter):
+    from app.services.referrals import candidate_emails
+    right = 0
+    print("
+referral address picking:")
+    for text, expected in REFERRAL_CASES:
+        verdict = sorter.sort(text, "Re: " + EARLIER["subject"], REQUEST, EARLIER,
+                              candidate_emails(text, exclude={"ana@coop.example"}))
+        ok = verdict.referral_email == expected
+        right += ok
+        print(f"  {text[:58]:<60} picked {verdict.referral_email or 'none':<28} {verdict.referral_p:>4.0%}"
+              f"{'' if ok else '   <-- miss'}")
+    print(f"referral address right: {right}/{len(REFERRAL_CASES)}")
+
+
 def main():
     from dotenv import load_dotenv
     load_dotenv(ROOT / ".env")
@@ -90,6 +117,7 @@ def main():
     print(f"outcome right when Jev >= 80% sure: {sum(r['outcome_ok'] for r in sure)}/{len(sure)}; "
           f"when < 80%: {sum(r['outcome_ok'] for r in unsure)}/{len(unsure)}")
     print(f"input tokens: {tokens}  cost: ${tokens * 0.042 / 1_000_000:.6f}")
+    check_referrals(sorter)
 
 
 if __name__ == "__main__":
