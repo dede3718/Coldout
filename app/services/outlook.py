@@ -1,4 +1,7 @@
-"""Read Sent Items and Inbox from classic Outlook on this PC (via COM / pywin32). Read-only, metadata only.
+"""Read Sent Items and Inbox from classic Outlook on this PC (via COM / pywin32). Read-only.
+
+Only metadata (sender/recipients, date, subject) is read, except for replies from Coldout contacts:
+their text is read so Jev can understand it. Emails from anyone else are never opened.
 
 Uses the Outlook app that is already signed in, so no app registration or IT approval is needed.
 Only works with *classic* Outlook (the "new Outlook" has no COM interface).
@@ -9,6 +12,7 @@ Outlook quirks handled here:
 - Items.Restrict() date filters depend on the Windows locale (fr-CH!), so we sort by SentOn and
   walk newest-first until we pass the cutoff instead.
 """
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Iterator, Protocol
@@ -69,12 +73,47 @@ class ReceivedEmail:
     subject: str
     sender: str  # lowercase SMTP address
     auto_reply: bool = False
+    body: str | None = None  # their new text (quoted earlier emails removed); only for Coldout contacts
 
 
 class MailSource(Protocol):
     def accounts(self) -> list[str]: ...
     def sent_since(self, since: datetime) -> Iterator[SentEmail]: ...
-    def received_since(self, since: datetime) -> Iterator[ReceivedEmail]: ...
+    def received_since(self, since: datetime, known_senders: set[str] | None = None,
+                       read_text: bool = False) -> Iterator[ReceivedEmail]: ...
+
+
+# Where the quoted earlier conversation starts in a plain-text reply (EN, FR, DE, IT, ES).
+_QUOTE_SEPARATOR = re.compile(
+    r"^\s*(-{2,}\s*(original message|message d'origine|ursprüngliche nachricht|messaggio originale|mensaje original)"
+    r"|_{8,}\s*$"
+    r"|on\s.{3,200}\bwrote\s*:\s*$"
+    r"|le\s.{3,200}\ba\s+écrit\s*:\s*$"
+    r"|am\s.{3,200}\bschrieb\b.{0,200}:\s*$"
+    r"|el\s.{3,200}\bescribió\s*:\s*$"
+    r"|il\s.{3,200}\bha\s+scritto\s*:\s*$)",
+    re.IGNORECASE)
+_HEADER_FROM = re.compile(r"^\s*\*?(from|de|von|da)\s*:", re.IGNORECASE)
+_HEADER_NEXT = re.compile(r"^\s*\*?(sent|envoyé|gesendet|date|datum|inviato|enviado|to|à|an|a|para"
+                          r"|subject|objet|betreff|oggetto|asunto|cc)\s*:", re.IGNORECASE)
+REPLY_TEXT_LIMIT = 5000
+
+
+def reply_text(body: str | None) -> str:
+    """Their new text only: cut at the quoted earlier conversation, drop "> quoted" lines, tidy up."""
+    lines = (body or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    kept = []
+    for i, line in enumerate(lines):
+        if _QUOTE_SEPARATOR.match(line):
+            break
+        # A quoted email header block ("From: ..." followed by "Sent:/To:/Subject: ...") starts the history.
+        if _HEADER_FROM.match(line) and any(_HEADER_NEXT.match(nxt) for nxt in lines[i + 1:i + 5]):
+            break
+        if line.lstrip().startswith(">"):
+            continue
+        kept.append(line.rstrip())
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
+    return text if len(text) <= REPLY_TEXT_LIMIT else text[:REPLY_TEXT_LIMIT].rstrip() + " …"
 
 
 class OutlookUnavailable(Exception):
@@ -187,8 +226,14 @@ class OutlookComSource:
                 continue
         return total
 
-    def received_since(self, since: datetime) -> Iterator[ReceivedEmail]:
-        """Inbox only (not subfolders), newest first until the cutoff. Metadata only."""
+    def received_since(self, since: datetime, known_senders: set[str] | None = None,
+                       read_text: bool = False) -> Iterator[ReceivedEmail]:
+        """Inbox only (not subfolders), newest first until the cutoff.
+
+        With known_senders (your contacts' addresses), emails from anyone else are not opened: only their
+        date and sender address are looked at, to know where to stop. read_text: also read the reply text
+        of contacts (quoted earlier emails removed).
+        """
         for folder in self._folders(OL_FOLDER_INBOX):
             items = folder.Items
             items.Sort("[ReceivedTime]", True)
@@ -199,16 +244,20 @@ class OutlookComSource:
                     received_at = _local_to_utc(item.ReceivedTime)
                     if received_at < since:
                         break
+                    sender = self._sender(item)
+                    if not sender:
+                        continue
+                    if known_senders is not None and sender not in known_senders:
+                        yield ReceivedEmail(external_id="", received_at=received_at, subject="", sender=sender)
+                        continue
                     try:
                         headers = item.PropertyAccessor.GetProperty(PR_TRANSPORT_HEADERS)
                     except Exception:
                         headers = ""
-                    sender = self._sender(item)
-                    if not sender:
-                        continue
+                    auto = is_auto_reply(item.Subject, headers, item.MessageClass)
+                    body = reply_text(item.Body) if read_text and not auto else None
                     yield ReceivedEmail(external_id=self._message_id(item), received_at=received_at,
-                                        subject=item.Subject or "", sender=sender,
-                                        auto_reply=is_auto_reply(item.Subject, headers, item.MessageClass))
+                                        subject=item.Subject or "", sender=sender, auto_reply=auto, body=body)
                 except Exception:
                     continue
 

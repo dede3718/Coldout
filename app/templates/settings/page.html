@@ -40,7 +40,7 @@
       <form method="post" action="/settings/api-key" class="form">
         <div class="field">
           <label for="api_key">{{ "Replace key" if masked_key else "Paste your key" }}</label>
-          <input id="api_key" name="api_key" type="password" autocomplete="off" spellcheck="false"
+          <input id="api_key" name="api_key" type="password" autocomplete="new-password" spellcheck="false"
                  placeholder="sk-ant-…" required>
           <p class="hint">Stored only on this PC, in Coldout's <code>.env</code> file. Never shown in full again.</p>
         </div>
@@ -54,6 +54,30 @@
           <li>Under <strong>API keys</strong>, click <strong>Create key</strong>, copy it and paste it above.</li>
         </ol>
       </details>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">TypeSafe (Jev) API key</h2>
+      {% if jev_masked_key %}
+      <div class="key-status">
+        <span class="badge badge-ok">{{ icon('lock', 12) }} Key saved</span>
+        <code>{{ jev_masked_key }}</code>
+        <form method="post" action="/settings/typesafe-key/test" data-submit-once>
+          <button class="btn btn-secondary btn-small" type="submit">Test key</button>
+        </form>
+      </div>
+      {% else %}
+      <p class="muted">Needed for Jev to sort replies from your contacts. Sorting a reply costs a tiny fraction of a cent.</p>
+      {% endif %}
+      <form method="post" action="/settings/typesafe-key" class="form">
+        <div class="field">
+          <label for="typesafe_key">{{ "Replace key" if jev_masked_key else "Paste your key" }}</label>
+          <input id="typesafe_key" name="api_key" type="password" autocomplete="new-password" spellcheck="false" required>
+          <p class="hint">Stored only on this PC, in Coldout's <code>.env</code> file. Create one at
+            <a href="https://console.typesafe.ai/keys" target="_blank" rel="noopener">console.typesafe.ai/keys</a>.</p>
+        </div>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">Save key</button></div>
+      </form>
     </section>
   </div>
 

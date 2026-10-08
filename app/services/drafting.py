@@ -4,16 +4,15 @@ One structured-output call per draft (subject + body). The campaign brief and ev
 the contact are passed as data; Claude never sends anything — drafts are reviewed and sent by Dany.
 """
 import json
-import os
 import re
 from dataclasses import dataclass
 
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
-from app.config import DEFAULT_MODEL, ENV_FILE, MODEL_CHOICES, MODEL_PRICES, MODELS_WITH_FALLBACK
+from app.config import DEFAULT_MODEL, MODEL_CHOICES, MODEL_PRICES, MODELS_WITH_FALLBACK
 from app.models import AiCall, Campaign, Company, Contact, Enrollment, Message, Stage
-from app.services import settings_store
+from app.services import keys, settings_store
 from app.services.contacts import display_name
 
 EFFORT = "medium"  # short emails don't need deep reasoning; keeps cost and latency low
@@ -59,12 +58,11 @@ def save_profile(values: dict) -> dict:
 
 
 def api_key() -> str:
-    return os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    return keys.get("ANTHROPIC_API_KEY")
 
 
 def masked_key() -> str:
-    key = api_key()
-    return f"{key[:7]}…{key[-4:]}" if len(key) > 12 else ""
+    return keys.masked("ANTHROPIC_API_KEY")
 
 
 def save_api_key(key: str, env_file=None) -> None:
@@ -72,12 +70,7 @@ def save_api_key(key: str, env_file=None) -> None:
     key = key.strip()
     if not re.fullmatch(r"sk-ant-[A-Za-z0-9_\-]{20,}", key):
         raise DraftError("That doesn't look like an Anthropic API key (it should start with “sk-ant-”).")
-    env_file = env_file or ENV_FILE
-    lines = env_file.read_text(encoding="utf-8").splitlines() if env_file.exists() else []
-    lines = [line for line in lines if not line.strip().startswith("ANTHROPIC_API_KEY=")]
-    lines.append(f"ANTHROPIC_API_KEY={key}")
-    env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    os.environ["ANTHROPIC_API_KEY"] = key
+    keys.save("ANTHROPIC_API_KEY", key, env_file)
 
 
 # ---- Prompt ---------------------------------------------------------------------------------------

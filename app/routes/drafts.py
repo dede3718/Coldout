@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 from app.config import MODEL_CHOICES
 from app.db import get_session
 from app.models import Campaign, Contact, Enrollment, Message, Stage, utcnow
-from app.services import drafting, pipeline
+from app.services import drafting, jev, pipeline
 from app.services.drafting import DraftError
 from app.services.outlook import OutlookUnavailable
 from app.web import hx_events, redirect, render
@@ -164,6 +164,7 @@ def settings_page(request: Request, session: SessionDep):
     cost, calls = drafting.total_cost(session)
     return render(request, "settings/page.html", {
         "nav": "settings", "profile": drafting.load_profile(), "masked_key": drafting.masked_key(),
+        "jev_masked_key": jev.masked_key(),
         "total_cost": cost, "total_calls": calls,
     })
 
@@ -198,3 +199,21 @@ async def test_api_key():
                    else f"Couldn't check the key ({name}). Check your internet connection.")
         return redirect("/settings", message, "error")
     return redirect("/settings", "The key works. You can draft emails now.")
+
+
+@router.post("/settings/typesafe-key")
+def save_typesafe_key(api_key: Annotated[str, Form()] = ""):
+    try:
+        jev.save_api_key(api_key)
+    except jev.JevError as e:
+        return redirect("/settings", str(e), "error")
+    return redirect("/settings", "TypeSafe key saved. Click “Test key” to check it works.")
+
+
+@router.post("/settings/typesafe-key/test")
+async def test_typesafe_key():
+    try:
+        await run_in_threadpool(jev.check_key)
+    except jev.JevError as e:
+        return redirect("/settings", str(e), "error")
+    return redirect("/settings", "The TypeSafe key works. Jev is ready.")

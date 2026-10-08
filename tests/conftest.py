@@ -11,10 +11,11 @@ from app.services import campaigns as svc
 @pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):
     """Never read or write the real data/settings.json or .env during tests, nor use a real API key."""
-    from app.services import drafting, settings_store
+    from app.services import keys, settings_store
     monkeypatch.setattr(settings_store, "PATH", tmp_path / "settings.json")
-    monkeypatch.setattr(drafting, "ENV_FILE", tmp_path / ".env")
+    monkeypatch.setattr(keys, "ENV_FILE", tmp_path / ".env")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
 
 
 class FakeWriter:

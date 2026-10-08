@@ -88,6 +88,9 @@
       </dl>
       <form method="post" action="/sync/settings" class="form compact sync-settings">
         <label class="radio"><input type="checkbox" name="auto" {% if settings.auto %}checked{% endif %}> Sync automatically every 10 minutes while Coldout is open</label>
+        <label class="radio"><input type="checkbox" name="read_reply_text" {% if settings.read_reply_text %}checked{% endif %}> Read the text of replies from my contacts</label>
+        <p class="hint">Needed for Jev to sort replies. Only emails <strong>from people in Coldout</strong> are read,
+          and only their new text (quoted earlier emails are cut off). Other emails are never opened.</p>
         <div class="field">
           <label for="lookback_days">On the first sync, look back (days)</label>
           <input id="lookback_days" name="lookback_days" type="number" min="1" max="90" value="{{ settings.lookback_days }}">
@@ -102,13 +105,15 @@
     <section class="panel">
       <h2 class="panel-title">How matching works</h2>
       <ul class="tips-list small muted">
-        <li>Only <strong>Sent Items</strong> and the <strong>Inbox</strong> are read, and only the addresses, subject and date. Email text is never stored.</li>
-        <li>An email counts when a <strong>To</strong> or <strong>Cc</strong> address exactly matches a contact's email.</li>
+        <li>Only <strong>Sent Items</strong> and the <strong>Inbox</strong> are read. For your emails: addresses, subject and date.</li>
+        <li>For <strong>replies from your contacts</strong>, their new text is also read and stored (quoted earlier emails cut off), so Jev can sort them. You can switch this off under Status.</li>
+        <li>Emails from people who aren't contacts are never opened: only their sender and date are checked, and nothing is stored.</li>
+        <li>An email counts when a <strong>To</strong>, <strong>Cc</strong> or sender address exactly matches a contact's email.</li>
         <li>“To contact” → <strong>Contacted</strong>. “Follow-up due” → back to Contacted, +1 follow-up.</li>
         <li>A <strong>reply</strong> from a contact moves them to <strong>Replied</strong> (and stops follow-up reminders).</li>
+        <li>When you <strong>answer</strong> someone in Replied or Get back to them, they move to <strong>Waiting on them</strong>; their next reply brings them back to Replied.</li>
         <li>Out-of-office and other automatic replies are recognised and don't move anyone.</li>
-        <li>Replied, Accepted or Declined contacts are never moved — the email is just recorded.</li>
-        <li>Emails to or from people who aren't contacts are ignored and not stored.</li>
+        <li>In other stages (Scheduling, meetings, outcomes) emails are just recorded.</li>
         <li>Coldout never sends anything.</li>
       </ul>
     </section>

@@ -159,7 +159,8 @@ class MailEvent(Timestamped, table=True):
     """An Outlook email to (direction "out") or from (direction "in") a known contact, and what the
     sync did with it.
 
-    Only emails involving contacts are stored, and only metadata (no body). One row per
+    Only emails involving contacts are stored. Sent emails: metadata only. Replies from contacts also
+    keep their new text (body, quoted history removed) so Jev can read it. One row per
     (email, contact), so re-syncing never applies the same email twice.
     """
 
@@ -181,6 +182,7 @@ class MailEvent(Timestamped, table=True):
     status: str
     action: str = ""  # what happened, in plain words, shown on the sync page
     candidates: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    body: Optional[str] = None  # replies from contacts only: their new text
 
 
 class AiCall(Timestamped, table=True):

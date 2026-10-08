@@ -38,7 +38,9 @@ _lock = threading.Lock()
 
 DEFAULTS = {"enabled": False, "auto": True, "lookback_days": 14, "cursor": None, "cursor_in": None,
             "last_sync": None,
-            "last_error": None, "last_report": None, "accounts": [], "outbox_waiting": 0}
+            "last_error": None, "last_report": None, "accounts": [], "outbox_waiting": 0,
+            # Read the text of replies from Coldout contacts (needed for Jev). Never other people's emails.
+            "read_reply_text": True, "text_backfill_done": False}
 
 
 def load_settings() -> dict:
@@ -128,7 +130,7 @@ def _used_draft(session: Session, enrollment: Enrollment, subject: str) -> Messa
 
 
 def _record_message(session: Session, enrollment: Enrollment, direction: str, subject: str,
-                    at: datetime, key: str) -> None:
+                    at: datetime, key: str, body: str | None = None) -> None:
     if session.exec(select(Message).where(Message.external_id == key)).first() is not None:
         return
     draft = _used_draft(session, enrollment, subject) if direction == "out" else None
@@ -138,11 +140,11 @@ def _record_message(session: Session, enrollment: Enrollment, direction: str, su
         return
     session.add(Message(enrollment_id=enrollment.id, direction=direction,
                         status="sent" if direction == "out" else "received",
-                        subject=subject, sent_at=at, external_id=key))
+                        subject=subject, sent_at=at, external_id=key, body=body or ""))
 
 
 def apply_sent(session: Session, enrollment: Enrollment, stage: Stage, subject: str,
-               at: datetime, key: str) -> tuple[str, str]:
+               at: datetime, key: str, body: str | None = None) -> tuple[str, str]:
     """Apply one sent email to one campaign membership.
 
     Returns (outcome, action): outcome is "moved", "follow_up", "answered" or "recorded"; action is plain words.
@@ -184,7 +186,7 @@ def apply_sent(session: Session, enrollment: Enrollment, stage: Stage, subject: 
 
 
 def apply_reply(session: Session, enrollment: Enrollment, stage: Stage, subject: str,
-                at: datetime, key: str) -> tuple[str, str]:
+                at: datetime, key: str, body: str | None = None) -> tuple[str, str]:
     """Apply one received reply: waiting contacts move to Replied; others just get it recorded."""
     if stage.system_role in WAITING_FOR_REPLY:
         target = pipeline.role_stage(session, enrollment.campaign_id, "replied")
@@ -192,7 +194,7 @@ def apply_reply(session: Session, enrollment: Enrollment, stage: Stage, subject:
         outcome, action = "replied", "moved to Replied"
     else:
         outcome, action = "recorded", f"reply recorded (already in “{stage.name}”)"
-    _record_message(session, enrollment, "in", subject, at, key)
+    _record_message(session, enrollment, "in", subject, at, key, body)
     session.commit()
     return outcome, action
 
@@ -224,6 +226,23 @@ def _events(emails):
     return sorted(events, key=lambda e: (e[0], e[1] == "in"))  # same second: sent before reply
 
 
+def _fill_reply_text(session: Session, event: MailEvent, message_id: str, body: str) -> None:
+    """A reply recorded before Coldout read reply text: add the text now (one-time catch-up)."""
+    event.body = body
+    session.add(event)
+    if event.enrollment_id:
+        message = session.exec(select(Message).where(
+            Message.external_id == f"in:{message_id}|e{event.enrollment_id}")).first()
+        if message is not None and not message.body:
+            message.body = body
+            session.add(message)
+    session.commit()
+
+
+def contact_addresses(session: Session) -> set[str]:
+    return {c.email for c in session.exec(select(Contact).where(Contact.archived_at.is_(None))) if c.email}
+
+
 def sync_emails(session: Session, emails, report: SyncReport | None = None) -> SyncReport:
     """Process sent and received emails together, oldest first. Safe to repeat with overlapping batches."""
     report = report or SyncReport()
@@ -235,9 +254,14 @@ def sync_emails(session: Session, emails, report: SyncReport | None = None) -> S
             if contact is None:
                 continue  # not a contact: nothing about this email is stored
             key = f"{direction}:{email.external_id}|{contact.id}"
-            if session.exec(select(MailEvent).where(MailEvent.external_id == key)).first():
-                continue  # already handled in an earlier sync
-            record = MailEvent(external_id=key, contact_id=contact.id, direction=direction, mail_at=at,
+            existing = session.exec(select(MailEvent).where(MailEvent.external_id == key)).first()
+            if existing is not None:  # already handled in an earlier sync
+                body = getattr(email, "body", None)
+                if body and not existing.body and direction == "in":
+                    _fill_reply_text(session, existing, email.external_id, body)
+                continue
+            record = MailEvent(body=getattr(email, "body", None) if direction == "in" else None,
+                               external_id=key, contact_id=contact.id, direction=direction, mail_at=at,
                                subject=email.subject[:300], status="no_action")
             if direction == "in" and email.auto_reply:
                 record.status = "auto_reply"
@@ -250,7 +274,8 @@ def sync_emails(session: Session, emails, report: SyncReport | None = None) -> S
             if len(waiting) == 1:
                 enrollment, stage = waiting[0]
                 outcome, record.action = APPLY[direction](
-                    session, enrollment, stage, email.subject, at, f"{direction}:{email.external_id}|e{enrollment.id}")
+                    session, enrollment, stage, email.subject, at, f"{direction}:{email.external_id}|e{enrollment.id}",
+                    record.body)
                 record.enrollment_id, record.status = enrollment.id, "applied"
                 _count(report, outcome)
                 report.names.append(display_name(contact))
@@ -264,7 +289,8 @@ def sync_emails(session: Session, emails, report: SyncReport | None = None) -> S
             elif other:
                 enrollment, stage = other[0]
                 _, record.action = APPLY[direction](
-                    session, enrollment, stage, email.subject, at, f"{direction}:{email.external_id}|e{enrollment.id}")
+                    session, enrollment, stage, email.subject, at, f"{direction}:{email.external_id}|e{enrollment.id}",
+                    record.body)
                 record.enrollment_id, record.status = enrollment.id, "applied"
                 report.recorded += 1
             else:
@@ -286,7 +312,7 @@ def resolve_review(session: Session, event: MailEvent, enrollment_id: int | None
         stage = session.get(Stage, enrollment.stage_id)
         message_id = event.external_id.split(":", 1)[1].rsplit("|", 1)[0]
         _, event.action = APPLY[event.direction](session, enrollment, stage, event.subject, event.mail_at,
-                                                 f"{event.direction}:{message_id}|e{enrollment.id}")
+                                                 f"{event.direction}:{message_id}|e{enrollment.id}", event.body)
         event.enrollment_id, event.status = enrollment_id, "resolved"
     session.add(event)
     session.commit()
@@ -304,11 +330,15 @@ def run_sync(session: Session, source_factory, now: datetime | None = None) -> S
         cursor_out, cursor_in = _parse(settings["cursor"]), _parse(settings["cursor_in"])
         since_out = cursor_out - OVERLAP if cursor_out else first_window
         since_in = cursor_in - OVERLAP if cursor_in else first_window
+        read_text = settings["read_reply_text"]
+        if read_text and not settings["text_backfill_done"]:
+            since_in = min(since_in, first_window)  # once: fetch the text of replies recorded before
+        known = contact_addresses(session)
         try:
             with source_factory() as source:
                 accounts = source.accounts()
                 sent = list(source.sent_since(since_out))
-                received = list(source.received_since(since_in))
+                received = list(source.received_since(since_in, known, read_text))
                 just_started = getattr(source, "started_now", False)
                 outbox = source.outbox_count() if hasattr(source, "outbox_count") else 0
         except Exception as e:
@@ -321,7 +351,8 @@ def run_sync(session: Session, source_factory, now: datetime | None = None) -> S
         save_settings({"cursor": max(newest_out, cursor_out or newest_out).isoformat(),
                        "cursor_in": max(newest_in, cursor_in or newest_in).isoformat(),
                        "last_sync": now.isoformat(), "last_error": None,
-                       "last_report": report.summary(), "accounts": accounts, "outbox_waiting": outbox})
+                       "last_report": report.summary(), "accounts": accounts, "outbox_waiting": outbox,
+                       "text_backfill_done": settings["text_backfill_done"] or read_text})
         return report
     finally:
         _lock.release()
@@ -351,8 +382,8 @@ class _Borrowed:
     def sent_since(self, since):
         return self.source.sent_since(since)
 
-    def received_since(self, since):
-        return self.source.received_since(since)
+    def received_since(self, since, known_senders=None, read_text=False):
+        return self.source.received_since(since, known_senders, read_text)
 
     def outbox_count(self):
         return self.source.outbox_count() if hasattr(self.source, "outbox_count") else 0
