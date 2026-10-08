@@ -10,7 +10,7 @@ from app.models import Campaign, Company, Contact, Enrollment, Stage, utcnow
 from app.routes.drafts import email_context
 from app.services import campaigns as camp_svc
 from app.services import contacts as svc
-from app.services import pipeline
+from app.services import pipeline, undo
 from app.services.campaigns import ValidationError
 from app.services.contacts import ContactForm
 from app.web import hx_events, redirect, render
@@ -307,6 +307,45 @@ def _contact_panel(request: Request, session: Session, contact: Contact,
 @router.get("/contacts/{contact_id}/panel")
 def contact_panel(contact_id: int, request: Request, session: SessionDep):
     return _contact_panel(request, session, _contact(session, contact_id))
+
+
+# Registered before /contacts/{contact_id} so "bulk-delete" isn't taken for a contact id.
+@router.post("/contacts/bulk-delete")
+async def contacts_bulk_delete(request: Request, session: SessionDep):
+    """All contacts: delete the ticked contacts (hidden everywhere, recoverable with Undo)."""
+    form = await request.form()
+    ids = {int(v) for v in form.getlist("ids") if str(v).isdigit()}
+    contacts = [c for c in session.exec(select(Contact).where(Contact.id.in_(ids))) if c.archived_at is None] \
+        if ids else []
+    if not contacts:
+        return HTMLResponse("", headers=hx_events(toast=("Select at least one contact.", "error")))
+    now = utcnow()
+    for contact in contacts:
+        contact.archived_at = now
+        session.add(contact)
+    session.commit()
+    token = undo.register("contacts_delete", [{"id": c.id} for c in contacts])
+    n = len(contacts)
+    return HTMLResponse("", headers=hx_events(
+        toast=(f"{n} contact{'s' if n != 1 else ''} deleted from all contacts and campaigns.", "success",
+               {"label": "Undo", "url": f"/contacts/bulk-delete/undo/{token}"}),
+        contactsChanged=True, selectionDone=True, closeDrawer=True))
+
+
+@router.post("/contacts/bulk-delete/undo/{token}")
+def contacts_bulk_delete_undo(token: str, session: SessionDep):
+    entry = undo.pop(token)
+    if entry is None or entry[0] != "contacts_delete":
+        return HTMLResponse("", headers=hx_events(toast=("Too late to undo that.", "error")))
+    contacts = [session.get(Contact, snap["id"]) for snap in entry[1]]
+    for contact in contacts:
+        if contact is not None:
+            contact.archived_at = None
+            session.add(contact)
+    session.commit()
+    n = len(contacts)
+    return HTMLResponse("", headers=hx_events(
+        toast=(f"{n} contact{'s' if n != 1 else ''} restored.", "success"), contactsChanged=True))
 
 
 @router.post("/contacts/{contact_id}")

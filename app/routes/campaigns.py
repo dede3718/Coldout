@@ -140,7 +140,7 @@ def campaign_restore(campaign_id: int, session: SessionDep):
 def _stage_ctx(session: Session, campaign: Campaign) -> dict:
     return {"stages": svc.get_stages(session, campaign.id),
             "counts": svc.stage_counts(session, campaign.id), "role_labels": svc.ROLE_LABELS,
-            "missing_roles": svc.missing_roles(session, campaign.id),
+            "stage_offers": svc.stages_to_add(session, campaign.id),
             "ai_cost": drafting.campaign_cost(session, campaign.id)}
 
 
@@ -201,15 +201,17 @@ async def stage_reorder(campaign_id: int, request: Request, session: SessionDep)
     return _stage_editor(request, session, campaign, "Stage order saved.")
 
 
-@router.post("/campaigns/{campaign_id}/stages/role")
-def stage_add_role(campaign_id: int, request: Request, session: SessionDep, role: Annotated[str, Form()] = ""):
-    """Add a built-in (automated) stage the campaign doesn't have yet."""
+@router.post("/campaigns/{campaign_id}/stages/from-template")
+def stage_add_from_template(campaign_id: int, request: Request, session: SessionDep,
+                            template: Annotated[str, Form()] = ""):
+    """Add a template's automatic stages that this campaign doesn't have yet (e.g. an older campaign)."""
     campaign = _get_campaign(session, campaign_id)
     try:
-        stage = svc.add_role_stage(session, campaign_id, role)
+        added = svc.add_template_stages(session, campaign_id, template)
     except ValidationError as e:
         return _stage_editor(request, session, campaign, e.errors["stage"], "error")
-    return _stage_editor(request, session, campaign, f"Automated stage “{stage.name}” added. You can rename it.")
+    names = ", ".join(f"“{s.name}”" for s in added)
+    return _stage_editor(request, session, campaign, f"Added {names}. Rename them if you like.")
 
 
 @router.post("/campaigns/{campaign_id}/templates")

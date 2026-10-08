@@ -482,5 +482,7 @@ tr.is-ignored .map-header, tr.is-ignored .map-samples { opacity: .45; text-decor
 .template-stage { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .template-stage .dot { width: 8px; height: 8px; }
 .template-delete { position: absolute; top: 8px; right: 8px; }
-.save-template { margin-top: 10px; }
-.save-template summary { cursor: pointer; color: var(--accent); font-size: .9rem; padding: 6px 0; }
+.editor-extra { margin-top: 10px; }
+.editor-extra summary { cursor: pointer; color: var(--accent); font-size: .9rem; padding: 6px 0; }
+.editor-extra > p { margin: 2px 0 10px; }
+.stage-offer { display: grid; gap: 4px; justify-items: start; margin-bottom: 10px; }

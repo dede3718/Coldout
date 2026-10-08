@@ -1,4 +1,6 @@
 """Pipeline templates (Interview / Sales / Custom / saved) and adding missing automated stages."""
+import json
+
 import pytest
 
 from app.models import SYSTEM_ROLES
@@ -41,19 +43,22 @@ def test_unknown_template_is_rejected(session):
         svc.create_campaign(session, {"name": "X"}, "saved:999")
 
 
-def test_missing_automated_stage_is_added_in_its_natural_place(session):
+def test_older_campaign_can_add_interview_stages_in_their_natural_place(session):
     campaign = svc.create_campaign(session, {"name": "C"}, "custom")
-    assert ("your_turn", "Get back to them") in svc.missing_roles(session, campaign.id)
-    svc.add_role_stage(session, campaign.id, "their_turn")
-    svc.add_role_stage(session, campaign.id, "your_turn")
-    assert names(session, campaign) == ["To contact", "Contacted", "Follow-up due", "Replied",
-                                        "Get back to them", "Waiting on them", "Won", "Lost"]
+    offers = {o["key"]: o["stages"] for o in svc.stages_to_add(session, campaign.id)}
+    assert offers["interview"] == ["Get back to them", "Waiting on them", "Scheduling", "Interview scheduled"]
+    assert offers["sales"][-1] == "Call done"
+    svc.add_template_stages(session, campaign.id, "interview")
+    assert names(session, campaign) == ["To contact", "Contacted", "Follow-up due", "Replied", "Get back to them",
+                                        "Waiting on them", "Scheduling", "Interview scheduled", "Won", "Lost"]
     positions = [s.position for s in svc.get_stages(session, campaign.id)]
     assert positions == sorted(positions)
+    # Interview is complete now; Sales would only add "Call done".
+    assert [(o["key"], o["stages"]) for o in svc.stages_to_add(session, campaign.id)] == [("sales", ["Call done"])]
     with pytest.raises(ValidationError):
-        svc.add_role_stage(session, campaign.id, "your_turn")  # already there
+        svc.add_template_stages(session, campaign.id, "interview")
     with pytest.raises(ValidationError):
-        svc.add_role_stage(session, campaign.id, "nonsense")
+        svc.add_template_stages(session, campaign.id, "custom")
 
 
 def test_added_role_stage_gets_unique_name(session):
@@ -99,12 +104,13 @@ def test_creating_with_a_deleted_template_shows_an_error(client, session):
     assert svc.list_campaigns(session) == []
 
 
-def test_stage_editor_adds_automated_stage_and_saves_template(client, session):
+def test_stage_editor_adds_template_stages_and_saves_template(client, session):
     campaign = svc.create_campaign(session, {"name": "C"}, "custom")
     html = client.get(f"/campaigns/{campaign.id}/settings").text
-    assert "Add automated" in html and 'value="your_turn"' in html
-    r = client.post(f"/campaigns/{campaign.id}/stages/role", data={"role": "your_turn"})
-    assert "Get back to them" in r.text and 'value="your_turn"' not in r.text
+    assert "Add automatic stages" in html and "Interview stages" in html and "Sales stages" in html
+    r = client.post(f"/campaigns/{campaign.id}/stages/from-template", data={"template": "interview"})
+    assert "Get back to them" in r.text and "Interview stages" not in r.text and "Sales stages" in r.text
+    assert json.loads(r.headers["HX-Trigger"])["toast"]["message"].startswith("Added “Get back to them”")
     r = client.post(f"/campaigns/{campaign.id}/templates", data={"name": "My flow"})
     assert "Saved as template" in r.headers["HX-Trigger"]
     assert "<strong>My flow</strong>" in client.get("/campaigns/new").text
@@ -113,11 +119,9 @@ def test_stage_editor_adds_automated_stage_and_saves_template(client, session):
     assert "<strong>My flow</strong>" not in client.get("/campaigns/new").text
 
 
-def test_full_interview_campaign_hides_add_automated(client, session):
-    campaign = svc.create_campaign(session, {"name": "I"}, "interview")
-    html = client.get(f"/campaigns/{campaign.id}/settings").text
-    # Only "meeting_done" is missing from the interview template, by design.
-    assert 'value="meeting_done"' in html and 'value="your_turn"' not in html
+def test_complete_sales_campaign_hides_add_automatic_stages(client, session):
+    campaign = svc.create_campaign(session, {"name": "S"}, "sales")
+    assert "Add automatic stages" not in client.get(f"/campaigns/{campaign.id}/settings").text
 
 
 def test_drafting_is_replaced_by_outlook_note_in_all_conversation_stages(client, session, campaign, monkeypatch):

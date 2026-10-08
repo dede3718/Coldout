@@ -1,7 +1,8 @@
 {% for r in rows %}
 <tr class="clickable" tabindex="0" hx-get="/contacts/{{ r.contact.id }}/panel" hx-target="#drawer-body" hx-swap="innerHTML"
     data-ctx-contact="{{ r.contact.id }}" data-ctx-name="{{ r.name }}" data-ctx-campaigns="{{ r.campaigns | length }}"
-    hx-trigger="click, keyup[key=='Enter']">
+    hx-trigger="click[!event.target.closest('.select-cell')], keyup[key=='Enter' && !event.target.closest('.select-cell')]">
+  <td class="select-cell"><input type="checkbox" data-select-id="{{ r.contact.id }}" aria-label="Select {{ r.name }}"></td>
   <td>
     <span class="cell-main">{{ r.name }}</span>
     <span class="cell-sub">{{ r.contact.email or "No email" }}</span>
@@ -13,7 +14,7 @@
   </td>
 </tr>
 {% else %}
-<tr class="empty-row"><td colspan="4">
+<tr class="empty-row"><td colspan="5">
   {% if total %}No contacts match your search.{% else %}No contacts yet. Open a campaign to import or add contacts.{% endif %}
 </td></tr>
 {% endfor %}
