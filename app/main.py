@@ -11,14 +11,15 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import BASE_DIR, DB_URL
 from app.db import make_engine, run_migrations
-from app.routes import campaigns, contacts, imports, sync
+from app.routes import campaigns, contacts, drafts, imports, sync
 from app.services import mail_sync
-from app.services.outlook import OutlookComSource
+from app.services.drafting import ClaudeWriter
+from app.services.outlook import OutlookComSource, open_compose_window
 from app.web import render, update_pending
 
 
 def create_app(engine: Engine | None = None, migrate: bool = True, background: bool | None = None,
-               mail_source_factory=OutlookComSource) -> FastAPI:
+               mail_source_factory=OutlookComSource, draft_writer=None, compose=None) -> FastAPI:
     background = migrate if background is None else background  # tests: no background threads
 
     @asynccontextmanager
@@ -34,11 +35,14 @@ def create_app(engine: Engine | None = None, migrate: bool = True, background: b
     app = FastAPI(title="Coldout", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.engine = engine or make_engine(DB_URL)
     app.state.mail_source_factory = mail_source_factory
+    app.state.draft_writer = draft_writer or ClaudeWriter()  # tests pass a fake: no API calls, no cost
+    app.state.compose = compose or open_compose_window       # opens an Outlook compose window
     app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
     app.include_router(campaigns.router)
     app.include_router(contacts.router)
     app.include_router(imports.router)
     app.include_router(sync.router)
+    app.include_router(drafts.router)
 
     @app.get("/healthz")
     def healthz():

@@ -1,0 +1,102 @@
+{% from "_macros.html" import icon %}
+{# Email section of the contact panel. Every action swaps this whole section. #}
+<section class="drawer-section email-section" id="email-section">
+  <div class="section-head">
+    <h3 class="section-title">Email</h3>
+    <span class="muted small">{{ model_label }}{% if draft and draft_cost %} · this draft ${{ "%.3f" | format(draft_cost) }}{% endif %}</span>
+  </div>
+
+  {% if not contact.email %}
+  <p class="hint">Add an email address under Details to draft an email.</p>
+  {% elif not has_api_key and not draft %}
+  <div class="callout callout-info">
+    <p>To let Claude draft emails, add your Anthropic API key in <a href="/settings">Settings</a> (one-time setup).</p>
+  </div>
+  {% elif not draft %}
+  <form class="draft-start" hx-post="/enrollments/{{ enrollment.id }}/draft" hx-target="#email-section"
+        hx-swap="outerHTML" hx-disabled-elt="find button">
+    <label class="field">
+      <span class="label-hint">Anything specific for this email? <span class="muted">(optional)</span></span>
+      <input type="text" name="instruction" maxlength="500" autocomplete="off" value="{{ instruction or '' }}"
+             placeholder="{{ 'e.g. offer written answers instead of a call' if is_follow_up else 'e.g. mention their new plant in Ghana' }}">
+    </label>
+    <button class="btn btn-primary" type="submit">
+      <span class="when-idle">{{ icon('sparkle', 16) }} {{ "Draft follow-up" if is_follow_up else "Draft email" }}</span>
+      <span class="when-busy">Claude is writing… (about 10 s)</span>
+    </button>
+  </form>
+  {% else %}
+  <form class="draft-editor" id="draft-form" hx-post="/messages/{{ draft.id }}/save"
+        hx-trigger="input delay:700ms, change" hx-target="#draft-save-state" hx-swap="innerHTML" hx-sync="this:replace">
+    <div class="draft-status">
+      {% if draft.status == "approved" %}
+      <span class="badge badge-ok">Used — waiting for it to be sent</span>
+      {% else %}
+      <span class="badge">{{ "Follow-up draft" if is_follow_up else "Draft" }}</span>
+      {% endif %}
+      <span class="muted small" id="draft-save-state" aria-live="polite"></span>
+    </div>
+    <label class="field">
+      <span class="label-hint">Subject</span>
+      <input type="text" name="subject" value="{{ draft.subject }}" maxlength="300" autocomplete="off">
+    </label>
+    <label class="field">
+      <span class="label-hint">Message</span>
+      <textarea name="body" rows="12" class="draft-body" spellcheck="true">{{ draft.body }}</textarea>
+    </label>
+  </form>
+  <div class="draft-actions">
+    <button type="button" class="btn btn-primary" hx-post="/messages/{{ draft.id }}/outlook" hx-include="#draft-form"
+            hx-target="#email-section" hx-swap="outerHTML" hx-disabled-elt="this">
+      <span class="when-idle">✉ Open in Outlook</span><span class="when-busy">Opening Outlook…</span>
+    </button>
+    <button type="button" class="btn btn-secondary" data-copy-draft
+            data-copied-url="/messages/{{ draft.id }}/copied">Copy text</button>
+    <button type="button" class="btn btn-ghost" data-discard hx-post="/messages/{{ draft.id }}/discard"
+            hx-target="#email-section" hx-swap="outerHTML"
+            data-confirm="Discard this draft?" data-confirm-ok="Discard">{{ icon('trash', 14) }} Discard</button>
+  </div>
+  <details class="regenerate" {% if instruction %}open{% endif %}>
+    <summary>Rewrite with Claude…</summary>
+    <form hx-post="/enrollments/{{ enrollment.id }}/draft" hx-target="#email-section" hx-swap="outerHTML"
+          hx-disabled-elt="find button" data-confirm="Replace this draft with a new version? Your edits to it will be lost."
+          data-confirm-ok="Rewrite">
+      <label class="field">
+        <span class="label-hint">What should change? <span class="muted">(optional)</span></span>
+        <input type="text" name="instruction" maxlength="500" autocomplete="off" value="{{ instruction or '' }}" placeholder="e.g. shorter, and mention I'm flexible on dates">
+      </label>
+      <button class="btn btn-secondary" type="submit">
+        <span class="when-idle">{{ icon('sparkle', 16) }} Rewrite</span><span class="when-busy">Claude is writing…</span>
+      </button>
+    </form>
+  </details>
+  <p class="hint">Coldout never sends anything. “Open in Outlook” fills in a new email for you to check and send;
+    once it's in your Sent Items, Outlook sync moves the contact along.</p>
+  {% endif %}
+
+  {% if email_history %}
+  <h4 class="subsection-title">Emails so far</h4>
+  <ul class="email-history">
+    {% for m in email_history %}
+    <li>
+      {% if m.body %}
+      <details>
+        <summary>
+          <span class="direction direction-{{ m.direction }}">{{ "↙ in" if m.direction == 'in' else "↗ out" }}</span>
+          <span class="email-subject">{{ m.subject or "(no subject)" }}</span>
+          <span class="muted small nowrap">{{ m.sent_at | localtime('%d %b') }}</span>
+        </summary>
+        <pre class="email-body">{{ m.body }}</pre>
+      </details>
+      {% else %}
+      <div class="email-row">
+        <span class="direction direction-{{ m.direction }}">{{ "↙ in" if m.direction == 'in' else "↗ out" }}</span>
+        <span class="email-subject">{{ m.subject or "(no subject)" }}</span>
+        <span class="muted small nowrap">{{ m.sent_at | localtime('%d %b') }}</span>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>

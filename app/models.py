@@ -182,6 +182,20 @@ class MailEvent(Timestamped, table=True):
     candidates: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
 
 
+class AiCall(Timestamped, table=True):
+    """One paid AI request (e.g. drafting an email): tokens and cost, for the cost meter."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    campaign_id: int = Field(foreign_key="campaign.id", index=True)
+    enrollment_id: Optional[int] = Field(default=None, foreign_key="enrollment.id", index=True)
+    message_id: Optional[int] = Field(default=None, foreign_key="message.id", index=True)
+    purpose: str = "draft"  # draft | follow_up
+    model: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+
+
 class Judgment(Timestamped, table=True):
     """A raw TypeSafe/Jev answer, stored so it can be reused without paying again."""
 

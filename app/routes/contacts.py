@@ -7,6 +7,7 @@ from sqlmodel import Session, select
 
 from app.db import get_session
 from app.models import Campaign, Company, Contact, Enrollment, Stage, utcnow
+from app.routes.drafts import email_context
 from app.services import campaigns as camp_svc
 from app.services import contacts as svc
 from app.services import pipeline
@@ -111,6 +112,7 @@ def _panel(request: Request, session: Session, enrollment: Enrollment, form: Con
         "other_campaigns": [c for c in svc.contact_campaigns(session, contact.id)
                             if c[0].id != enrollment.campaign_id],
         "company_names": svc.company_names(session), "name": svc.display_name(contact),
+        **email_context(session, enrollment),
     }, status_code=status_code, headers=headers)
 
 

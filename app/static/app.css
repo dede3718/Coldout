@@ -438,3 +438,32 @@ tr.is-ignored .map-header, tr.is-ignored .map-samples { opacity: .45; text-decor
 .status-auto_reply { color: var(--text-muted); font-style: italic; }
 .update-banner { background: var(--accent-soft); border: 1px solid var(--accent); color: var(--text); border-radius: var(--radius-sm);
   padding: 10px 14px; margin-bottom: 18px; font-size: .9rem; }
+
+/* ---- Email drafts (contact panel) ---- */
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.when-busy { display: none; }
+.htmx-request .when-busy, .htmx-request.btn .when-busy { display: inline; }
+.htmx-request .when-idle, .htmx-request.btn .when-idle { display: none; }
+.when-idle { display: inline-flex; align-items: center; gap: 6px; }
+.draft-start, .draft-editor, .regenerate form { display: grid; gap: 10px; }
+.draft-start .btn, .regenerate .btn { justify-self: start; }
+.draft-status { display: flex; align-items: center; gap: 10px; min-height: 24px; }
+.badge-ok { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
+.draft-body { width: 100%; min-height: 240px; resize: vertical; line-height: 1.5; font: inherit; }
+.draft-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.draft-actions .btn { min-height: 40px; }
+.regenerate { margin-top: 8px; }
+.regenerate summary { cursor: pointer; color: var(--accent); padding: 8px 0; font-weight: 500; }
+.regenerate[open] summary { margin-bottom: 4px; }
+.subsection-title { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin: 18px 0 6px; }
+.email-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.email-history summary, .email-row { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: baseline;
+  padding: 6px 4px; border-radius: var(--radius-sm); }
+.email-history summary { cursor: pointer; list-style: none; }
+.email-history summary::-webkit-details-marker { display: none; }
+.email-history summary:hover { background: var(--accent-soft); }
+.email-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.email-body { white-space: pre-wrap; font: inherit; font-size: .9rem; margin: 4px 0 10px; padding: 10px 12px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.key-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.key-status code { background: var(--bg); padding: 2px 6px; border-radius: 4px; }

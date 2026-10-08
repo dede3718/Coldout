@@ -10,7 +10,7 @@ from app.main import create_app
 from app.models import Contact, Enrollment, Message, MailEvent, StageChange, utcnow
 from app.services import campaigns as camp_svc
 from app.services import contacts as csvc
-from app.services import mail_sync, pipeline
+from app.services import mail_sync, pipeline, settings_store
 from app.services.contacts import ContactForm
 from app.services.outlook import OutlookUnavailable, ReceivedEmail, SentEmail, _local_to_utc, is_auto_reply
 
@@ -218,9 +218,9 @@ def test_run_sync_records_errors(session):
 
 
 def test_settings_file_is_written_atomically_and_keeps_other_keys():
-    mail_sync.SETTINGS_FILE.write_text(json.dumps({"other": 1}), encoding="utf-8")
+    settings_store.PATH.write_text(json.dumps({"other": 1}), encoding="utf-8")
     mail_sync.save_settings({"enabled": True})
-    data = json.loads(mail_sync.SETTINGS_FILE.read_text(encoding="utf-8"))
+    data = json.loads(settings_store.PATH.read_text(encoding="utf-8"))
     assert data["other"] == 1 and data["outlook_sync"]["enabled"] is True
 
 

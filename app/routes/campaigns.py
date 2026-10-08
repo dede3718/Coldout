@@ -5,6 +5,7 @@ from sqlmodel import Session
 
 from app.db import get_session
 from app.models import Campaign, Stage
+from app.services import drafting
 from app.services import campaigns as svc
 from app.services import pipeline
 from app.services.campaigns import CampaignForm, ValidationError
@@ -118,7 +119,8 @@ def campaign_restore(campaign_id: int, session: SessionDep):
 
 def _stage_ctx(session: Session, campaign: Campaign) -> dict:
     return {"stages": svc.get_stages(session, campaign.id),
-            "counts": svc.stage_counts(session, campaign.id), "role_labels": svc.ROLE_LABELS}
+            "counts": svc.stage_counts(session, campaign.id), "role_labels": svc.ROLE_LABELS,
+            "ai_cost": drafting.campaign_cost(session, campaign.id)}
 
 
 def _stage_editor(request: Request, session: Session, campaign: Campaign,

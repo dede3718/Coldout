@@ -82,6 +82,8 @@
           {% endfor %}
         </select>
         {{ field_error(form, 'model') }}
+        {% if ai_cost and ai_cost[1] %}<p class="hint">Spent on Claude in this campaign so far: <strong>${{ "%.2f" | format(ai_cost[0]) }}</strong>
+          ({{ ai_cost[1] }} draft{{ "s" if ai_cost[1] != 1 }}, about ${{ "%.3f" | format(ai_cost[0] / ai_cost[1]) }} each).</p>{% endif %}
       </div>
     </fieldset>
 
