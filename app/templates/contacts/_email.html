@@ -3,11 +3,17 @@
 <section class="drawer-section email-section" id="email-section">
   <div class="section-head">
     <h3 class="section-title">Email</h3>
-    <span class="muted small">{{ model_label }}{% if draft and draft_cost %} · this draft ${{ "%.3f" | format(draft_cost) }}{% endif %}</span>
+    <span class="muted small">{% if draft or not in_conversation %}{{ model_label }}{% endif %}{% if draft and draft_cost %} · this draft ${{ "%.3f" | format(draft_cost) }}{% endif %}</span>
   </div>
 
   {% if not contact.email %}
   <p class="hint">Add an email address under Details to draft an email.</p>
+  {% elif in_conversation and not draft %}
+  <div class="conversation-note">
+    <p>{% if stage.system_role == "replied" %}They've replied, so this is a conversation now.{% else %}This contact is in “{{ stage.name }}”.{% endif %}
+      Answer from their email in Outlook, so everything stays in one thread. Coldout will still record what you send.</p>
+    <a class="btn btn-secondary btn-small" href="mailto:{{ contact.email }}">✉ New email in Outlook</a>
+  </div>
   {% elif not has_api_key and not draft %}
   <div class="callout callout-info">
     <p>To let Claude draft emails, add your Anthropic API key in <a href="/settings">Settings</a> (one-time setup).</p>
@@ -54,6 +60,7 @@
             hx-target="#email-section" hx-swap="outerHTML"
             data-confirm="Discard this draft?" data-confirm-ok="Discard">{{ icon('trash', 14) }} Discard</button>
   </div>
+  {% if not in_conversation %}
   <details class="regenerate" {% if instruction %}open{% endif %}>
     <summary>Rewrite with Claude…</summary>
     <form hx-post="/enrollments/{{ enrollment.id }}/draft" hx-target="#email-section" hx-swap="outerHTML"
@@ -68,6 +75,7 @@
       </button>
     </form>
   </details>
+  {% endif %}
   <p class="hint">Coldout never sends anything. “Open in Outlook” fills in a new email in your Outlook for you to
     check and send; once it's in your Sent Items, Outlook sync moves the contact along.
     <button type="button" class="link-btn" hx-post="/messages/{{ draft.id }}/outlook" hx-include="#draft-form"
