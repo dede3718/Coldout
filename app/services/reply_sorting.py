@@ -1,0 +1,153 @@
+"""Sorting replies with Jev (TypeSafe): what the contact answered, in which language, and whether to act.
+
+Jev only answers three narrow questions about one reply. Everything else is plain code here:
+- English replies Jev is sure about move automatically (undoable, shown as "Jev" in the history).
+- Any other language, or anything Jev is unsure about, waits in "Replied" with Jev's suggestion.
+"""
+from dataclasses import dataclass
+
+from app.services import jev
+
+MODEL = "jev-latest"
+PRICE_PER_INPUT_TOKEN = 0.042 / 1_000_000  # USD; output tokens are free
+
+# Thresholds (probabilities from 0 to 1). Start strict; they can be tuned once we see how Jev does.
+AUTO_LANGUAGE = 0.90  # sure enough that the reply is English
+AUTO_OUTCOME = 0.80   # sure enough about what they answered
+STOP_YES = 0.80       # "please stop contacting me"
+STOP_MAYBE = 0.30     # possibly asks to stop -> always ask Dany
+
+LANGUAGES = {"english": "English", "french": "French", "german": "German", "other": "another language"}
+
+# label -> (what it means for Jev, stage job to move to, words for Dany). Order matters little but the
+# catch-all goes last (Jev leans slightly towards the first options).
+OUTCOMES = {
+    "question": ({"what": "Asks a question, asks for more information, or sets a condition before deciding",
+                  "examples": ["What would the interview be used for?", "Can you send the questions first?"]},
+                 "your_turn", "asks something before deciding"),
+    "agrees": ({"what": "Says yes to the request, even if the exact time still has to be found",
+                "examples": ["Happy to help, when suits you?", "Sure, let's talk next week."]},
+               "agreed", "agrees"),
+    "later": ({"what": "Interested but not now: asks to be contacted again later or after a date",
+               "not_for": "A clear yes with a proposed time (that is agrees)"},
+              "your_turn", "says not now, maybe later"),
+    "referral": ({"what": "Points to another person or team who should be contacted instead",
+                  "examples": ["My colleague Ana handles this, ana@coop.example"]},
+                 "your_turn", "refers you to someone else"),
+    "declines": ({"what": "Says no: not interested, no time, not the right person, without naming anyone else"},
+                 "lost", "declines"),
+    "out_of_office": ({"what": "An absence notice: out of office, on leave, away until a date"},
+                      None, "is out of office"),
+    "unclear": ({"what": "None of the above, unrelated to the request, or impossible to tell"},
+                "replied", "is unclear"),
+}
+
+
+@dataclass
+class Verdict:
+    language: str
+    language_p: float
+    outcome: str
+    outcome_p: float
+    stop_p: float
+    model: str = MODEL
+    input_tokens: int = 0
+
+    @property
+    def cost_usd(self) -> float:
+        return self.input_tokens * PRICE_PER_INPUT_TOKEN
+
+    @property
+    def is_english(self) -> bool:
+        return self.language == "english" and self.language_p >= AUTO_LANGUAGE
+
+    def summary(self) -> str:
+        """e.g. "agrees (93%)"."""
+        return f"{OUTCOMES[self.outcome][2]} ({round(self.outcome_p * 100)}%)"
+
+
+@dataclass
+class Decision:
+    auto: bool                 # act without asking Dany
+    role: str | None           # stage job to move to; None = don't move (out of office)
+    reason: str                # plain words, shown in the sync log and the "Needs you" page
+
+
+def decide(verdict: Verdict | None, available_roles: set[str], error: str | None = None) -> Decision:
+    """Plain rules on top of Jev's answers. Never acts on non-English or uncertain replies.
+    The reason says why (shown as "needs your decision: <reason>" when not automatic)."""
+    if verdict is None:
+        return Decision(False, "replied", error or "Jev isn't set up (add the TypeSafe key in Settings)")
+    if not verdict.is_english:
+        return Decision(False, "replied", f"written in {LANGUAGES.get(verdict.language, 'another language')}")
+    if STOP_MAYBE <= verdict.stop_p < STOP_YES:
+        return Decision(False, "replied", "they may be asking not to be contacted")
+    if verdict.stop_p >= STOP_YES:
+        return Decision(True, "lost", "asked not to be contacted again")
+    if verdict.outcome_p < AUTO_OUTCOME:
+        return Decision(False, "replied", f"Jev isn't sure ({round(verdict.outcome_p * 100)}%)")
+    role = OUTCOMES[verdict.outcome][1]
+    if role is None:
+        return Decision(True, None, f"out-of-office reply ({round(verdict.outcome_p * 100)}%)")
+    if role == "replied":
+        return Decision(False, "replied", f"the reply {verdict.summary()}")
+    if role not in available_roles:
+        return Decision(False, "replied", f"Jev: {verdict.summary()}, but this campaign has no stage for that")
+    return Decision(True, role, f"Jev: {verdict.summary()}")
+
+
+def suggested_role(verdict: Verdict | None) -> str | None:
+    """What Jev would do if you agree, for the "Needs you" buttons."""
+    if verdict is None:
+        return None
+    if verdict.stop_p >= STOP_YES:
+        return "lost"
+    return OUTCOMES[verdict.outcome][1]
+
+
+class JevSorter:
+    """Asks Jev about one reply. Tests replace this with a fake via app.state.reply_sorter."""
+
+    def __init__(self, transport=None):
+        self._transport = transport  # tests: a fake network
+
+    def available(self) -> bool:
+        return bool(jev.api_key())
+
+    def sort(self, reply_text: str, subject: str, request: str, earlier_email: dict | None) -> Verdict:
+        import typesafe_sdk
+        from typesafe_sdk import Choice, Noul
+        state = {"reply": {"subject": subject, "text": reply_text},
+                 "request_they_are_answering": request or "a short conversation with the sender"}
+        if earlier_email:
+            state["earlier_email_from_sender"] = earlier_email
+        questions = {
+            "language": Choice(
+                instructions="In which language is `reply.text` written? Ignore names, email addresses and "
+                             "signatures; judge the sentences.",
+                criteria={key: label for key, label in LANGUAGES.items()}),
+            "outcome": Choice(
+                instructions="`reply.text` is a contact's answer to an email asking them for "
+                             "`request_they_are_answering`. What do they answer?",
+                criteria={key: meaning for key, (meaning, _role, _words) in OUTCOMES.items()}),
+            "stop": Noul(instructions="Does `reply.text` ask the sender to stop contacting them, for example "
+                                      "to remove them from a list or not to email again?"),
+        }
+        try:
+            with typesafe_sdk.TypeSafeClient(api_key=jev.api_key(), model=MODEL, timeout=20,
+                                             retry=typesafe_sdk.RetryPolicy(max_retries=1),
+                                             transport=self._transport) as client:
+                response = client.system_one(state=state, questions=questions)
+        except typesafe_sdk.TypeSafeAuthenticationError:
+            raise jev.JevError("TypeSafe rejected the key (check it in Settings)")
+        except typesafe_sdk.TypeSafeRateLimitError:
+            raise jev.JevError("TypeSafe is busy (rate limit)")
+        except typesafe_sdk.TypeSafeAPIConnectionError:
+            raise jev.JevError("can't reach TypeSafe")
+        except typesafe_sdk.TypeSafeError as e:
+            raise jev.JevError(f"TypeSafe had a problem ({type(e).__name__})")
+        language, outcome = response.choices["language"], response.choices["outcome"]
+        return Verdict(language=language.choice, language_p=language.probabilities[language.choice],
+                       outcome=outcome.choice, outcome_p=outcome.probabilities[outcome.choice],
+                       stop_p=response.nouls["stop"].noul, model=response.model or MODEL,
+                       input_tokens=(response.usage.input_tokens or 0) if response.usage else 0)

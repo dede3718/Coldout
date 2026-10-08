@@ -17,7 +17,7 @@ from app.services import undo
 from app.services.campaigns import ValidationError
 
 SOURCE_LABELS = {"manual": "by you", "rule": "automatically (follow-up rule)", "import": "by import",
-                 "ai": "by AI", "sync": "by Outlook sync"}
+                 "ai": "by Jev", "sync": "by Outlook sync"}
 
 
 def _snapshot(e: Enrollment) -> dict:

@@ -20,8 +20,8 @@ from datetime import datetime, timedelta
 
 from sqlmodel import Session, select
 
-from app.models import Campaign, Contact, Enrollment, MailEvent, Message, Stage, utcnow
-from app.services import pipeline, settings_store
+from app.models import AiCall, Campaign, Contact, Enrollment, Judgment, MailEvent, Message, Stage, utcnow
+from app.services import jev, pipeline, reply_sorting, settings_store
 from app.services.contacts import display_name
 from app.services.outlook import ReceivedEmail
 
@@ -63,6 +63,7 @@ class SyncReport:
     moved: int = 0
     follow_ups: int = 0
     replies: int = 0
+    sorted_by_jev: int = 0
     answered: int = 0
     auto_replies: int = 0
     recorded: int = 0
@@ -84,7 +85,8 @@ class SyncReport:
         if self.follow_ups:
             parts.append(f"{self.follow_ups} follow-up{'s' if self.follow_ups != 1 else ''} counted")
         if self.replies:
-            parts.append(f"{self.replies} repl{'ies' if self.replies != 1 else 'y'} received")
+            sorted_note = f" ({self.sorted_by_jev} sorted by Jev)" if self.sorted_by_jev else ""
+            parts.append(f"{self.replies} repl{'ies' if self.replies != 1 else 'y'} received{sorted_note}")
         if self.answered:
             parts.append(f"{self.answered} answer{'s' if self.answered != 1 else ''} to replies sent")
         if self.auto_replies:
@@ -130,21 +132,24 @@ def _used_draft(session: Session, enrollment: Enrollment, subject: str) -> Messa
 
 
 def _record_message(session: Session, enrollment: Enrollment, direction: str, subject: str,
-                    at: datetime, key: str, body: str | None = None) -> None:
+                    at: datetime, key: str, body: str | None = None) -> Message | None:
+    """Returns the newly recorded message (None if it was recorded before)."""
     if session.exec(select(Message).where(Message.external_id == key)).first() is not None:
-        return
+        return None
     draft = _used_draft(session, enrollment, subject) if direction == "out" else None
     if draft is not None:
         draft.status, draft.subject, draft.sent_at, draft.external_id = "sent", subject or draft.subject, at, key
         session.add(draft)
-        return
-    session.add(Message(enrollment_id=enrollment.id, direction=direction,
-                        status="sent" if direction == "out" else "received",
-                        subject=subject, sent_at=at, external_id=key, body=body or ""))
+        return draft
+    message = Message(enrollment_id=enrollment.id, direction=direction,
+                      status="sent" if direction == "out" else "received",
+                      subject=subject, sent_at=at, external_id=key, body=body or "")
+    session.add(message)
+    return message
 
 
 def apply_sent(session: Session, enrollment: Enrollment, stage: Stage, subject: str,
-               at: datetime, key: str, body: str | None = None) -> tuple[str, str]:
+               at: datetime, key: str, body: str | None = None, sorter=None) -> tuple[str, str]:
     """Apply one sent email to one campaign membership.
 
     Returns (outcome, action): outcome is "moved", "follow_up", "answered" or "recorded"; action is plain words.
@@ -185,16 +190,70 @@ def apply_sent(session: Session, enrollment: Enrollment, stage: Stage, subject: 
     return outcome, action
 
 
+def _ask_jev(session: Session, enrollment: Enrollment, subject: str, body: str, sorter):
+    """(verdict, error). No verdict when Jev isn't set up or fails; the reply then waits for Dany."""
+    if not sorter.available():
+        return None, None
+    campaign = session.get(Campaign, enrollment.campaign_id)
+    last_sent = session.exec(
+        select(Message).where(Message.enrollment_id == enrollment.id, Message.direction == "out",
+                              Message.status == "sent").order_by(Message.sent_at.desc())
+    ).first()
+    earlier = ({"subject": last_sent.subject, **({"text": last_sent.body[:1500]} if last_sent.body else {})}
+               if last_sent else None)
+    try:
+        return sorter.sort(body, subject, campaign.the_ask, earlier), None
+    except jev.JevError as e:
+        return None, f"Jev failed: {e}"
+    except Exception as e:  # never let Jev break the sync: the reply simply waits for Dany
+        return None, f"Jev failed unexpectedly ({type(e).__name__})"
+
+
+def _save_verdict(session: Session, enrollment: Enrollment, message: Message | None,
+                  verdict: reply_sorting.Verdict) -> None:
+    """Keep Jev's raw answers (shown in the panel and "Needs you") and log the tiny cost."""
+    message_id = message.id if message is not None else None
+    for key, answer, p in (("reply_language", verdict.language, verdict.language_p),
+                           ("reply_outcome", verdict.outcome, verdict.outcome_p),
+                           ("reply_stop", "yes" if verdict.stop_p >= 0.5 else "no", verdict.stop_p)):
+        session.add(Judgment(enrollment_id=enrollment.id, message_id=message_id, question_key=key,
+                             answer=answer, probability=p, model=verdict.model))
+    session.add(AiCall(campaign_id=enrollment.campaign_id, enrollment_id=enrollment.id, message_id=message_id,
+                       purpose="reply_sort", model=verdict.model, input_tokens=verdict.input_tokens,
+                       cost_usd=round(verdict.cost_usd, 8)))
+
+
 def apply_reply(session: Session, enrollment: Enrollment, stage: Stage, subject: str,
-                at: datetime, key: str, body: str | None = None) -> tuple[str, str]:
-    """Apply one received reply: waiting contacts move to Replied; others just get it recorded."""
+                at: datetime, key: str, body: str | None = None, sorter=None) -> tuple[str, str]:
+    """Apply one received reply. Waiting contacts move to Replied, or, when Jev is sure about an English
+    reply, straight to the right stage. Others just get it recorded."""
+    verdict = None
     if stage.system_role in WAITING_FOR_REPLY:
-        target = pipeline.role_stage(session, enrollment.campaign_id, "replied")
-        pipeline.move_enrollments(session, [enrollment], target.id, source="sync", now=at)
-        outcome, action = "replied", "moved to Replied"
+        replied = pipeline.role_stage(session, enrollment.campaign_id, "replied")
+        if sorter is not None and body:
+            verdict, error = _ask_jev(session, enrollment, subject, body, sorter)
+            roles = {s.system_role for s in session.exec(
+                select(Stage).where(Stage.campaign_id == enrollment.campaign_id, Stage.archived_at.is_(None)))}
+            decision = reply_sorting.decide(verdict, roles, error)
+        else:
+            decision = None  # no text to judge (or Jev not wired in): the plain rule
+        if decision is not None and decision.auto and decision.role is None:
+            outcome, action = "auto_reply", f"{decision.reason} — nobody moved"
+        elif decision is not None and decision.auto:
+            target = pipeline.role_stage(session, enrollment.campaign_id, decision.role)
+            pipeline.move_enrollments(session, [enrollment], target.id, source="ai", now=at)
+            outcome, action = "sorted", f"moved to {target.name} — {decision.reason}"
+        else:
+            pipeline.move_enrollments(session, [enrollment], replied.id, source="sync", now=at)
+            outcome = "replied"
+            action = (f"moved to {replied.name} — needs your decision: {decision.reason}" if decision is not None
+                      else f"moved to {replied.name}")
     else:
         outcome, action = "recorded", f"reply recorded (already in “{stage.name}”)"
-    _record_message(session, enrollment, "in", subject, at, key, body)
+    message = _record_message(session, enrollment, "in", subject, at, key, body)
+    if verdict is not None:
+        session.flush()
+        _save_verdict(session, enrollment, message, verdict)
     session.commit()
     return outcome, action
 
@@ -209,6 +268,11 @@ def _count(report: SyncReport, outcome: str) -> None:
         report.follow_ups += 1
     elif outcome == "replied":
         report.replies += 1
+    elif outcome == "sorted":
+        report.replies += 1
+        report.sorted_by_jev += 1
+    elif outcome == "auto_reply":
+        report.auto_replies += 1
     elif outcome == "answered":
         report.answered += 1
     else:
@@ -243,7 +307,7 @@ def contact_addresses(session: Session) -> set[str]:
     return {c.email for c in session.exec(select(Contact).where(Contact.archived_at.is_(None))) if c.email}
 
 
-def sync_emails(session: Session, emails, report: SyncReport | None = None) -> SyncReport:
+def sync_emails(session: Session, emails, report: SyncReport | None = None, sorter=None) -> SyncReport:
     """Process sent and received emails together, oldest first. Safe to repeat with overlapping batches."""
     report = report or SyncReport()
     contacts = {c.email: c for c in session.exec(select(Contact).where(Contact.archived_at.is_(None))) if c.email}
@@ -275,7 +339,7 @@ def sync_emails(session: Session, emails, report: SyncReport | None = None) -> S
                 enrollment, stage = waiting[0]
                 outcome, record.action = APPLY[direction](
                     session, enrollment, stage, email.subject, at, f"{direction}:{email.external_id}|e{enrollment.id}",
-                    record.body)
+                    record.body, sorter)
                 record.enrollment_id, record.status = enrollment.id, "applied"
                 _count(report, outcome)
                 report.names.append(display_name(contact))
@@ -290,7 +354,7 @@ def sync_emails(session: Session, emails, report: SyncReport | None = None) -> S
                 enrollment, stage = other[0]
                 _, record.action = APPLY[direction](
                     session, enrollment, stage, email.subject, at, f"{direction}:{email.external_id}|e{enrollment.id}",
-                    record.body)
+                    record.body, sorter)
                 record.enrollment_id, record.status = enrollment.id, "applied"
                 report.recorded += 1
             else:
@@ -303,7 +367,7 @@ def sync_emails(session: Session, emails, report: SyncReport | None = None) -> S
     return report
 
 
-def resolve_review(session: Session, event: MailEvent, enrollment_id: int | None) -> str:
+def resolve_review(session: Session, event: MailEvent, enrollment_id: int | None, sorter=None) -> str:
     """Dany picked the campaign an ambiguous email belonged to (or None = not campaign-related)."""
     if enrollment_id is None or enrollment_id not in event.candidates:
         event.status, event.action = "ignored", "marked as not related to a campaign"
@@ -312,14 +376,15 @@ def resolve_review(session: Session, event: MailEvent, enrollment_id: int | None
         stage = session.get(Stage, enrollment.stage_id)
         message_id = event.external_id.split(":", 1)[1].rsplit("|", 1)[0]
         _, event.action = APPLY[event.direction](session, enrollment, stage, event.subject, event.mail_at,
-                                                 f"{event.direction}:{message_id}|e{enrollment.id}", event.body)
+                                                 f"{event.direction}:{message_id}|e{enrollment.id}", event.body,
+                                                 sorter)
         event.enrollment_id, event.status = enrollment_id, "resolved"
     session.add(event)
     session.commit()
     return event.action
 
 
-def run_sync(session: Session, source_factory, now: datetime | None = None) -> SyncReport:
+def run_sync(session: Session, source_factory, now: datetime | None = None, sorter=None) -> SyncReport:
     """One full sync from Outlook (Sent Items + Inbox). source_factory() returns a MailSource."""
     if not _lock.acquire(blocking=False):
         raise RuntimeError("A sync is already running.")
@@ -344,7 +409,7 @@ def run_sync(session: Session, source_factory, now: datetime | None = None) -> S
         except Exception as e:
             save_settings({"last_error": str(e), "last_sync": now.isoformat()})
             raise
-        report = sync_emails(session, sent + received)
+        report = sync_emails(session, sent + received, sorter=sorter)
         report.outlook_just_started = just_started
         newest_out = max((e.sent_at for e in sent), default=cursor_out or since_out)
         newest_in = max((e.received_at for e in received), default=cursor_in or since_in)
@@ -390,7 +455,7 @@ class _Borrowed:
 
 
 def start_background(engine, source_factory, check_every: float = 60.0,
-                     first_check: float = 5.0) -> threading.Event:
+                     first_check: float = 5.0, sorter=None) -> threading.Event:
     """While sync is on: keep Outlook open (so it keeps downloading new mail) and auto-sync
     every 10 minutes. Background Outlook quits when nothing holds it, and then never catches up.
     """
@@ -419,7 +484,7 @@ def start_background(engine, source_factory, check_every: float = 60.0,
             just_opened = getattr(keeper, "started_now", False) and time.monotonic() - opened_at < 90
             try:
                 with Session(engine) as session:
-                    run_sync(session, lambda: _Borrowed(keeper, just_opened))
+                    run_sync(session, lambda: _Borrowed(keeper, just_opened), sorter=sorter)
             except Exception:
                 try:  # Outlook may have been closed: reconnect next time
                     keeper.close()

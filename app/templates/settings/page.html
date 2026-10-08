@@ -87,6 +87,7 @@
       <div class="stat"><span class="stat-num">${{ "%.2f" | format(total_cost) }}</span>
         <span class="stat-label">{{ total_calls }} draft{{ "s" if total_calls != 1 }} written, all campaigns</span></div>
       <p class="hint">Calculated from Anthropic's token counts. Your exact bill is at console.anthropic.com.</p>
+      <p class="small muted">Jev: {{ jev_calls }} repl{{ "ies" if jev_calls != 1 else "y" }} sorted, ${{ "%.4f" | format(jev_cost) }}.</p>
     </section>
   </aside>
 </div>

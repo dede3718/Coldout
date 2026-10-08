@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 from app.config import MODEL_CHOICES
 from app.db import get_session
 from app.models import Campaign, Contact, Enrollment, Message, Stage, utcnow
-from app.services import drafting, jev, pipeline
+from app.services import drafting, inbox, jev, pipeline
 from app.services.drafting import DraftError
 from app.services.outlook import OutlookUnavailable
 from app.web import hx_events, redirect, render
@@ -43,8 +43,9 @@ def email_context(session: Session, enrollment: Enrollment) -> dict:
         select(Message).where(Message.enrollment_id == enrollment.id, Message.status.in_(("sent", "received")))
         .order_by(Message.sent_at.desc(), Message.id.desc())
     ).all()
+    verdicts = inbox.verdicts_for(session, [m.id for m in history if m.direction == "in"])
     return {
-        "enrollment": enrollment, "contact": contact, "draft": draft,
+        "enrollment": enrollment, "contact": contact, "draft": draft, "verdicts": verdicts,
         "draft_cost": drafting.draft_cost(session, draft.id) if draft else 0.0,
         "is_follow_up": drafting.is_follow_up(session, enrollment), "email_history": history,
         # After a reply the conversation continues in Outlook: Claude only writes first emails and follow-ups.
@@ -162,10 +163,11 @@ def discard_draft(message_id: int, request: Request, session: SessionDep):
 @router.get("/settings")
 def settings_page(request: Request, session: SessionDep):
     cost, calls = drafting.total_cost(session)
+    jev_cost, jev_calls = drafting.jev_cost(session)
     return render(request, "settings/page.html", {
         "nav": "settings", "profile": drafting.load_profile(), "masked_key": drafting.masked_key(),
         "jev_masked_key": jev.masked_key(),
-        "total_cost": cost, "total_calls": calls,
+        "total_cost": cost, "total_calls": calls, "jev_cost": jev_cost, "jev_calls": jev_calls,
     })
 
 

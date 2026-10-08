@@ -27,6 +27,11 @@
         <a href="/contacts" class="nav-link {% if nav == 'contacts' %}active{% endif %}">
           {{ icon('users') }}<span>All contacts</span>
         </a>
+        {% set needing = needs_you_count() if needs_you_count is defined else 0 %}
+        <a href="/inbox" class="nav-link {% if nav == 'inbox' %}active{% endif %}">
+          {{ icon('inbox') }}<span>Needs you</span>
+          <span class="nav-count" id="needs-you-count" {% if not needing %}hidden{% endif %}>{{ needing }}</span>
+        </a>
         <a href="/sync" class="nav-link {% if nav == 'sync' %}active{% endif %}">
           {{ icon('restore') }}<span>Outlook sync</span>
           {% if sync_settings().enabled %}<span class="sync-dot" title="Connected"></span>{% endif %}
