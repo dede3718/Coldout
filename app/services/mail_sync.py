@@ -36,7 +36,7 @@ _lock = threading.Lock()
 
 DEFAULTS = {"enabled": False, "auto": True, "lookback_days": 14, "cursor": None, "cursor_in": None,
             "last_sync": None,
-            "last_error": None, "last_report": None, "accounts": []}
+            "last_error": None, "last_report": None, "accounts": [], "outbox_waiting": 0}
 
 
 def load_settings() -> dict:
@@ -295,6 +295,7 @@ def run_sync(session: Session, source_factory, now: datetime | None = None) -> S
                 sent = list(source.sent_since(since_out))
                 received = list(source.received_since(since_in))
                 just_started = getattr(source, "started_now", False)
+                outbox = source.outbox_count() if hasattr(source, "outbox_count") else 0
         except Exception as e:
             save_settings({"last_error": str(e), "last_sync": now.isoformat()})
             raise
@@ -305,7 +306,7 @@ def run_sync(session: Session, source_factory, now: datetime | None = None) -> S
         save_settings({"cursor": max(newest_out, cursor_out or newest_out).isoformat(),
                        "cursor_in": max(newest_in, cursor_in or newest_in).isoformat(),
                        "last_sync": now.isoformat(), "last_error": None,
-                       "last_report": report.summary(), "accounts": accounts})
+                       "last_report": report.summary(), "accounts": accounts, "outbox_waiting": outbox})
         return report
     finally:
         _lock.release()
@@ -337,6 +338,9 @@ class _Borrowed:
 
     def received_since(self, since):
         return self.source.received_since(since)
+
+    def outbox_count(self):
+        return self.source.outbox_count() if hasattr(self.source, "outbox_count") else 0
 
 
 def start_background(engine, source_factory, check_every: float = 60.0,

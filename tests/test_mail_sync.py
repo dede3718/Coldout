@@ -494,3 +494,36 @@ def test_reply_activity_text_is_short(session, campaign):
     _, e = add(session, campaign, "Ana", "ana@coop.example")
     mail_sync.sync_emails(session, [reply("ana@coop.example", after_join(e, 1))])
     assert session.exec(select(MailEvent)).one().action == "moved to Replied"
+
+
+# ---- Emails stuck in classic Outlook's Outbox ----------------------------------------------------
+
+class FakeOutlookWithOutbox(FakeOutlook):
+    def __init__(self, waiting, **kw):
+        super().__init__(**kw)
+        self.waiting = waiting
+
+    def outbox_count(self):
+        return self.waiting
+
+
+def test_stuck_outbox_is_recorded_and_shown_until_cleared(client, session):
+    mail_sync.save_settings({"enabled": True})
+    mail_sync.run_sync(session, FakeOutlookWithOutbox(2))
+    assert mail_sync.load_settings()["outbox_waiting"] == 2
+    assert "2 emails are stuck in classic Outlook" in client.get("/campaigns").text
+    mail_sync.run_sync(session, FakeOutlookWithOutbox(0))
+    assert "stuck in classic Outlook" not in client.get("/campaigns").text
+
+
+def test_borrowed_connection_passes_outbox_count_through(session):
+    mail_sync.save_settings({"enabled": True})
+    keeper = FakeOutlookWithOutbox(1)
+    mail_sync.run_sync(session, lambda: mail_sync._Borrowed(keeper, False))
+    assert mail_sync.load_settings()["outbox_waiting"] == 1
+
+
+def test_sources_without_outbox_support_count_as_zero(session):
+    mail_sync.save_settings({"enabled": True, "outbox_waiting": 3})
+    mail_sync.run_sync(session, FakeOutlook())
+    assert mail_sync.load_settings()["outbox_waiting"] == 0
