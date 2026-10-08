@@ -217,3 +217,40 @@ class OutlookComSource:
                                     subject=item.Subject or "", recipients=[r for r in recipients if r])
                 except Exception:
                     continue  # one unreadable item must not stop the sync
+
+
+def text_to_html(body: str) -> str:
+    """Plain-text draft -> simple HTML paragraphs (escaped), for Outlook's HTML editor."""
+    import html
+    paragraphs = [p.strip("\n") for p in body.replace("\r\n", "\n").split("\n\n") if p.strip()]
+    return "".join(f"<p>{html.escape(p).replace(chr(10), '<br>')}</p>" for p in paragraphs)
+
+
+def insert_above_signature(existing_html: str, body_html: str) -> str:
+    """Put our text right after <body ...>, so the default signature Outlook added stays below it."""
+    import re
+    match = re.search(r"<body[^>]*>", existing_html or "", re.IGNORECASE)
+    if not match:
+        return body_html + (existing_html or "")
+    return existing_html[:match.end()] + body_html + existing_html[match.end():]
+
+
+def open_compose_window(to: str, subject: str, body: str) -> None:
+    """Open a new, filled-in email in classic Outlook for Dany to review and send. Never sends."""
+    try:
+        import pythoncom
+        import win32com.client
+    except ImportError as e:  # pragma: no cover
+        raise OutlookUnavailable("The Outlook connector (pywin32) isn't installed.") from e
+    pythoncom.CoInitialize()
+    try:
+        try:
+            mail = win32com.client.Dispatch("Outlook.Application").CreateItem(0)  # 0 = olMailItem
+        except Exception as e:
+            raise OutlookUnavailable("Couldn't open classic Outlook.") from e
+        mail.To = to
+        mail.Subject = subject
+        mail.Display(False)  # shows the window; Outlook adds the default signature here
+        mail.HTMLBody = insert_above_signature(mail.HTMLBody, text_to_html(body))
+    finally:
+        pythoncom.CoUninitialize()

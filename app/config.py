@@ -16,9 +16,18 @@ PORT = int(os.environ.get("COLDOUT_PORT", "8420"))
 
 DEFAULT_MODEL = "claude-sonnet-5-5"
 MODEL_CHOICES = [
-    ("claude-sonnet-5-5", "Sonnet 5.5 — balanced (~$0.02 / email)"),
-    ("claude-opus-5-5", "Opus 5.5 — best writing (~$0.04 / email)"),
-    ("claude-haiku-4-5", "Haiku 4.5 — cheapest (~$0.01 / email)"),
+    ("claude-sonnet-5-5", "Sonnet 5.5 — balanced (~$0.015 / email)"),
+    ("claude-opus-5-5", "Opus 5.5 — best writing (~$0.03 / email)"),
+    ("claude-haiku-5-5", "Haiku 5.5 — cheapest (~$0.001 / email)"),
 ]
+# USD per million tokens (input, output). Thinking tokens are billed as output.
+MODEL_PRICES = {
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-opus-5-5": (4.00, 20.00),
+    "claude-haiku-5-5": (0.10, 0.50),
+}
+# Haiku 5.5 has no server-side refusal fallback; the others use fallbacks="default".
+MODELS_WITH_FALLBACK = {"claude-sonnet-5-5", "claude-opus-5-5"}
+ENV_FILE = BASE_DIR / ".env"
 
 STAGE_COLORS = ["slate", "blue", "violet", "amber", "green", "red", "teal", "pink"]

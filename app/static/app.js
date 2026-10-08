@@ -84,6 +84,7 @@
   document.addEventListener("submit", async (e) => {
     const form = e.target;
     if (!form.dataset.confirm || form.dataset.confirmed) return;
+    if (form.matches("[hx-post], [hx-get]")) return;  // htmx forms are confirmed via htmx:confirm below
     e.preventDefault();
     if (await askConfirm(form)) { form.dataset.confirmed = "1"; form.requestSubmit(); }
   });
@@ -525,6 +526,35 @@
   // Close colour pickers when clicking elsewhere
   document.addEventListener("click", (e) => {
     document.querySelectorAll("details.color-picker[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });
+  });
+
+  // ---- Email drafts ----------------------------------------------------------------------
+  // "Copy text": put the message on the clipboard, then tell Coldout the draft was used (also saves edits).
+  document.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-copy-draft]");
+    if (!btn) return;
+    const form = document.getElementById("draft-form");
+    const text = form.elements.body.value;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch (_) {  // clipboard API blocked: fall back to the classic copy command on a hidden field
+      const tmp = Object.assign(document.createElement("textarea"), { value: text });
+      tmp.style.cssText = "position:fixed;opacity:0;top:0;left:0";
+      document.body.appendChild(tmp);
+      tmp.select();
+      try { copied = document.execCommand("copy"); } catch (_) { copied = false; }
+      tmp.remove();
+      btn.focus();
+    }
+    if (!copied) {
+      toast("Couldn't copy. Select the text and press Ctrl+C instead.", "error");
+      return;
+    }
+    htmx.ajax("POST", btn.dataset.copiedUrl, {
+      target: "#email-section", swap: "outerHTML", values: Object.fromEntries(new FormData(form)),
+    });
   });
 
   // ---- Keyboard shortcuts ---------------------------------------------------------------

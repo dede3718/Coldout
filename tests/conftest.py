@@ -10,9 +10,41 @@ from app.services import campaigns as svc
 
 @pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):
-    """Never read or write the real data/settings.json during tests."""
-    from app.services import mail_sync
-    monkeypatch.setattr(mail_sync, "SETTINGS_FILE", tmp_path / "settings.json")
+    """Never read or write the real data/settings.json or .env during tests, nor use a real API key."""
+    from app.services import drafting, settings_store
+    monkeypatch.setattr(settings_store, "PATH", tmp_path / "settings.json")
+    monkeypatch.setattr(drafting, "ENV_FILE", tmp_path / ".env")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+
+class FakeWriter:
+    """Stands in for Claude: records each request and returns a canned draft (no network, no cost)."""
+
+    def __init__(self):
+        self.calls = []
+        self.error = None
+
+    def write(self, model, system, user):
+        from app.services.drafting import DraftResult
+        self.calls.append({"model": model, "system": system, "user": user})
+        if self.error:
+            raise self.error
+        n = len(self.calls)
+        return DraftResult(subject=f"Interview request {n}", body=f"Dear Ana,\n\nDraft number {n}.\n\nBest,\nDany",
+                           model=model, input_tokens=1000, output_tokens=500)
+
+
+class FakeCompose:
+    """Stands in for Outlook's compose window."""
+
+    def __init__(self):
+        self.opened = []
+        self.error = None
+
+    def __call__(self, to, subject, body):
+        if self.error:
+            raise self.error
+        self.opened.append((to, subject, body))
 
 
 @pytest.fixture
@@ -31,8 +63,18 @@ def session(engine):
 
 
 @pytest.fixture
-def client(engine):
-    app = create_app(engine, migrate=False)
+def writer():
+    return FakeWriter()
+
+
+@pytest.fixture
+def compose():
+    return FakeCompose()
+
+
+@pytest.fixture
+def client(engine, writer, compose):
+    app = create_app(engine, migrate=False, draft_writer=writer, compose=compose)
     with TestClient(app) as c:
         yield c
 

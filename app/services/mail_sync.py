@@ -13,7 +13,6 @@ Both:
 - waiting in several campaigns      -> not guessed: listed on the sync page for Dany to decide
 - email older than the campaign membership -> ignored
 """
-import json
 import threading
 import time
 from dataclasses import dataclass, field
@@ -21,13 +20,11 @@ from datetime import datetime, timedelta
 
 from sqlmodel import Session, select
 
-from app.config import SETTINGS_FILE as _SETTINGS_FILE
 from app.models import Campaign, Contact, Enrollment, MailEvent, Message, Stage, utcnow
-from app.services import pipeline
+from app.services import pipeline, settings_store
 from app.services.contacts import display_name
 from app.services.outlook import ReceivedEmail
 
-SETTINGS_FILE = _SETTINGS_FILE  # tests and previews point this elsewhere
 OVERLAP = timedelta(days=2)       # re-scan a little before the last sync, in case Outlook was offline
 FOLLOW_UP_GAP = timedelta(hours=24)
 AUTO_INTERVAL = timedelta(minutes=10)
@@ -43,26 +40,11 @@ DEFAULTS = {"enabled": False, "auto": True, "lookback_days": 14, "cursor": None,
 
 
 def load_settings() -> dict:
-    try:
-        data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).get("outlook_sync", {})
-    except (OSError, ValueError):
-        data = {}
-    return {**DEFAULTS, **data}
+    return settings_store.load("outlook_sync", DEFAULTS)
 
 
 def save_settings(values: dict) -> dict:
-    current = load_settings()
-    current.update(values)
-    SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        everything = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        everything = {}
-    everything["outlook_sync"] = current
-    tmp = SETTINGS_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(everything, indent=2), encoding="utf-8")
-    tmp.replace(SETTINGS_FILE)  # atomic: never leaves a half-written file
-    return current
+    return settings_store.save("outlook_sync", values, DEFAULTS)
 
 
 def _parse(value: str | None) -> datetime | None:
@@ -126,12 +108,31 @@ def _candidates(session: Session, contact: Contact, at: datetime) -> tuple[list,
     return waiting, other, too_new
 
 
+def _used_draft(session: Session, enrollment: Enrollment, subject: str) -> Message | None:
+    """The Coldout draft this sent email came from: one opened in Outlook / copied ("approved"),
+    or an unused draft with the same subject. Its text is kept so follow-ups can refer to it."""
+    drafts = session.exec(
+        select(Message).where(Message.enrollment_id == enrollment.id, Message.direction == "out",
+                              Message.status.in_(("draft", "approved")), Message.archived_at.is_(None))
+        .order_by(Message.id.desc())
+    ).all()
+    same_subject = [d for d in drafts if d.subject.strip().lower() == (subject or "").strip().lower()]
+    approved = [d for d in drafts if d.status == "approved"]
+    return (same_subject or approved or [None])[0]
+
+
 def _record_message(session: Session, enrollment: Enrollment, direction: str, subject: str,
                     at: datetime, key: str) -> None:
-    if session.exec(select(Message).where(Message.external_id == key)).first() is None:
-        session.add(Message(enrollment_id=enrollment.id, direction=direction,
-                            status="sent" if direction == "out" else "received",
-                            subject=subject, sent_at=at, external_id=key))
+    if session.exec(select(Message).where(Message.external_id == key)).first() is not None:
+        return
+    draft = _used_draft(session, enrollment, subject) if direction == "out" else None
+    if draft is not None:
+        draft.status, draft.subject, draft.sent_at, draft.external_id = "sent", subject or draft.subject, at, key
+        session.add(draft)
+        return
+    session.add(Message(enrollment_id=enrollment.id, direction=direction,
+                        status="sent" if direction == "out" else "received",
+                        subject=subject, sent_at=at, external_id=key))
 
 
 def apply_sent(session: Session, enrollment: Enrollment, stage: Stage, subject: str,

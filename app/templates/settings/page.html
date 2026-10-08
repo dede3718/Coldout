@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Settings</h1>
+    <p class="muted">Your name for email sign-offs, and the key Coldout uses to ask Claude for drafts.</p>
+  </div>
+</header>
+
+<div class="settings-layout">
+  <div class="side-col-main">
+    <section class="panel">
+      <h2 class="panel-title">You</h2>
+      <form method="post" action="/settings/profile" class="form" data-warn-unsaved>
+        <div class="field">
+          <label for="sender_name">Your name</label>
+          <input id="sender_name" name="sender_name" type="text" value="{{ profile.sender_name }}" maxlength="100"
+                 autocomplete="name" placeholder="e.g. Dany Sawaf">
+          <p class="hint">Claude signs drafts with this name. Who you are and what you're asking for goes in each campaign's brief.</p>
+        </div>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">Save</button></div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Anthropic API key</h2>
+      {% if masked_key %}
+      <div class="key-status">
+        <span class="badge badge-ok">{{ icon('lock', 12) }} Key saved</span>
+        <code>{{ masked_key }}</code>
+        <form method="post" action="/settings/api-key/test" data-submit-once>
+          <button class="btn btn-secondary btn-small" type="submit">Test key</button>
+        </form>
+      </div>
+      {% else %}
+      <p class="muted">Needed once, so Coldout can ask Claude to write drafts. Each draft costs about 1–3 cents.</p>
+      {% endif %}
+      <form method="post" action="/settings/api-key" class="form">
+        <div class="field">
+          <label for="api_key">{{ "Replace key" if masked_key else "Paste your key" }}</label>
+          <input id="api_key" name="api_key" type="password" autocomplete="off" spellcheck="false"
+                 placeholder="sk-ant-…" required>
+          <p class="hint">Stored only on this PC, in Coldout's <code>.env</code> file. Never shown in full again.</p>
+        </div>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">Save key</button></div>
+      </form>
+      <details class="tips">
+        <summary>How do I get a key?</summary>
+        <ol class="tips-list">
+          <li>Go to <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> and sign in (or create an account).</li>
+          <li>Under <strong>Billing</strong>, add a little credit — $5 is enough for a few hundred drafts.</li>
+          <li>Under <strong>API keys</strong>, click <strong>Create key</strong>, copy it and paste it above.</li>
+        </ol>
+      </details>
+    </section>
+  </div>
+
+  <aside class="side-col">
+    <section class="panel">
+      <h2 class="panel-title">Spent on Claude</h2>
+      <div class="stat"><span class="stat-num">${{ "%.2f" | format(total_cost) }}</span>
+        <span class="stat-label">{{ total_calls }} draft{{ "s" if total_calls != 1 }} written, all campaigns</span></div>
+      <p class="hint">Calculated from Anthropic's token counts. Your exact bill is at console.anthropic.com.</p>
+    </section>
+  </aside>
+</div>
+{% endblock %}

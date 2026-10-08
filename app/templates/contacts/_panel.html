@@ -37,6 +37,8 @@
     </section>
     {% endif %}
 
+    {% include "contacts/_email.html" %}
+
     <section class="drawer-section">
       <h3 class="section-title">Details</h3>
       <form class="form compact" hx-post="/enrollments/{{ enrollment.id }}/contact" hx-target="#drawer-body"

@@ -5,6 +5,6 @@ alembic>=1.20
 jinja2>=3.1
 python-multipart>=0.0.20
 python-dotenv>=1.0
-anthropic
+anthropic>=0.104,<1
 pytest>=9
 httpx

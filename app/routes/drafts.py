@@ -1,0 +1,181 @@
+"""Email drafts in the contact panel, and the Settings page (sender name, Anthropic API key)."""
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from fastapi.concurrency import run_in_threadpool
+from sqlmodel import Session, select
+
+from app.config import MODEL_CHOICES
+from app.db import get_session
+from app.models import Campaign, Contact, Enrollment, Message, utcnow
+from app.services import drafting
+from app.services.drafting import DraftError
+from app.services.outlook import OutlookUnavailable
+from app.web import hx_events, redirect, render
+
+router = APIRouter()
+SessionDep = Annotated[Session, Depends(get_session)]
+MODEL_LABELS = {m: label.split(" — ")[0] for m, label in MODEL_CHOICES}
+
+
+def _enrollment(session: Session, enrollment_id: int) -> Enrollment:
+    enrollment = session.get(Enrollment, enrollment_id)
+    if enrollment is None or enrollment.archived_at is not None:
+        raise HTTPException(404, "This contact is no longer in the campaign")
+    return enrollment
+
+
+def _draft(session: Session, message_id: int) -> Message:
+    message = session.get(Message, message_id)
+    if message is None or message.archived_at is not None or message.status not in ("draft", "approved"):
+        raise HTTPException(404, "This draft no longer exists")
+    return message
+
+
+def email_context(session: Session, enrollment: Enrollment) -> dict:
+    """Everything the panel's Email section needs (also used by the panel itself)."""
+    campaign = session.get(Campaign, enrollment.campaign_id)
+    contact = session.get(Contact, enrollment.contact_id)
+    draft = drafting.current_draft(session, enrollment)
+    history = session.exec(
+        select(Message).where(Message.enrollment_id == enrollment.id, Message.status.in_(("sent", "received")))
+        .order_by(Message.sent_at.desc(), Message.id.desc())
+    ).all()
+    return {
+        "enrollment": enrollment, "contact": contact, "draft": draft,
+        "draft_cost": drafting.draft_cost(session, draft.id) if draft else 0.0,
+        "is_follow_up": drafting.is_follow_up(session, enrollment), "email_history": history,
+        "has_api_key": bool(drafting.api_key()),
+        "model_label": MODEL_LABELS.get(drafting.campaign_model(campaign), drafting.campaign_model(campaign)),
+    }
+
+
+def _section(request: Request, session: Session, enrollment: Enrollment, events: dict | None = None,
+             instruction: str = ""):
+    return render(request, "contacts/_email.html", {**email_context(session, enrollment), "instruction": instruction},
+                  headers=hx_events(**(events or {})))
+
+
+@router.get("/enrollments/{enrollment_id}/email")
+def email_section(enrollment_id: int, request: Request, session: SessionDep):
+    return _section(request, session, _enrollment(session, enrollment_id))
+
+
+@router.post("/enrollments/{enrollment_id}/draft")
+async def write_draft(enrollment_id: int, request: Request, session: SessionDep,
+                      instruction: Annotated[str, Form()] = ""):
+    enrollment = _enrollment(session, enrollment_id)
+    writer = request.app.state.draft_writer
+    try:
+        # The Claude call takes a few seconds; run it off the event loop so the app stays responsive.
+        draft = await run_in_threadpool(drafting.generate_draft, session, enrollment, writer, instruction[:500])
+    except DraftError as e:  # keep what was typed so a retry is one click
+        return _section(request, session, enrollment, {"toast": (str(e), "error")}, instruction=instruction[:500])
+    cost = drafting.draft_cost(session, draft.id)
+    return _section(request, session, enrollment, {"toast": (f"Draft written (${cost:.3f}). Review it below.", "success")})
+
+
+def _apply_edits(draft: Message, subject: str | None, body: str | None) -> None:
+    if subject is not None:
+        draft.subject = subject.strip()[:300]
+    if body is not None:
+        draft.body = body.strip()
+
+
+@router.post("/messages/{message_id}/save")
+def save_draft(message_id: int, session: SessionDep, subject: Annotated[str | None, Form()] = None,
+               body: Annotated[str | None, Form()] = None):
+    """Autosave while typing."""
+    draft = _draft(session, message_id)
+    _apply_edits(draft, subject, body)
+    session.add(draft)
+    session.commit()
+    return HTMLResponse(f"Saved {utcnow().astimezone().strftime('%H:%M')}")
+
+
+@router.post("/messages/{message_id}/outlook")
+async def open_in_outlook(message_id: int, request: Request, session: SessionDep,
+                          subject: Annotated[str | None, Form()] = None, body: Annotated[str | None, Form()] = None):
+    draft = _draft(session, message_id)
+    _apply_edits(draft, subject, body)  # the latest edits, even if autosave hasn't run yet
+    enrollment = _enrollment(session, draft.enrollment_id)
+    contact = session.get(Contact, enrollment.contact_id)
+    if not contact.email:
+        session.commit()
+        return _section(request, session, enrollment, {"toast": ("This contact has no email address.", "error")})
+    try:
+        await run_in_threadpool(request.app.state.compose, contact.email, draft.subject, draft.body)
+    except OutlookUnavailable as e:
+        session.commit()
+        return _section(request, session, enrollment, {"toast": (f"{e} Use “Copy” instead and paste into your email.", "error")})
+    draft.status = "approved"
+    session.add(draft)
+    session.commit()
+    return _section(request, session, enrollment, {"toast": (
+        "Opened in Outlook. Check it and press Send there — Coldout will notice once it's sent.", "success")})
+
+
+@router.post("/messages/{message_id}/copied")
+def mark_copied(message_id: int, request: Request, session: SessionDep,
+                subject: Annotated[str | None, Form()] = None, body: Annotated[str | None, Form()] = None):
+    """The browser copied the draft to the clipboard; remember it was used."""
+    draft = _draft(session, message_id)
+    _apply_edits(draft, subject, body)
+    draft.status = "approved"
+    session.add(draft)
+    session.commit()
+    return _section(request, session, _enrollment(session, draft.enrollment_id),
+                    {"toast": ("Copied. Paste it into your email — Coldout will notice once it's sent.", "success")})
+
+
+@router.post("/messages/{message_id}/discard")
+def discard_draft(message_id: int, request: Request, session: SessionDep):
+    draft = _draft(session, message_id)
+    draft.archived_at = utcnow()
+    session.add(draft)
+    session.commit()
+    return _section(request, session, _enrollment(session, draft.enrollment_id), {"toast": ("Draft discarded.", "success")})
+
+
+# ---- Settings ------------------------------------------------------------------------------------
+
+@router.get("/settings")
+def settings_page(request: Request, session: SessionDep):
+    cost, calls = drafting.total_cost(session)
+    return render(request, "settings/page.html", {
+        "nav": "settings", "profile": drafting.load_profile(), "masked_key": drafting.masked_key(),
+        "total_cost": cost, "total_calls": calls,
+    })
+
+
+@router.post("/settings/profile")
+def save_profile(sender_name: Annotated[str, Form()] = ""):
+    drafting.save_profile({"sender_name": sender_name.strip()[:100]})
+    return redirect("/settings", "Saved.")
+
+
+@router.post("/settings/api-key")
+def save_api_key(api_key: Annotated[str, Form()] = ""):
+    try:
+        drafting.save_api_key(api_key)
+    except DraftError as e:
+        return redirect("/settings", str(e), "error")
+    return redirect("/settings", "API key saved. Click “Test key” to check it works.")
+
+
+@router.post("/settings/api-key/test")
+async def test_api_key():
+    def check():
+        import anthropic
+        anthropic.Anthropic(api_key=drafting.api_key(), max_retries=0, timeout=20).models.list(limit=1)
+    if not drafting.api_key():
+        return redirect("/settings", "Add a key first.", "error")
+    try:
+        await run_in_threadpool(check)  # free call: lists models, generates nothing
+    except Exception as e:
+        name = type(e).__name__
+        message = ("The key was rejected — check you copied it completely." if name == "AuthenticationError"
+                   else f"Couldn't check the key ({name}). Check your internet connection.")
+        return redirect("/settings", message, "error")
+    return redirect("/settings", "The key works. You can draft emails now.")

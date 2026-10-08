@@ -31,6 +31,9 @@
           {{ icon('restore') }}<span>Outlook sync</span>
           {% if sync_settings().enabled %}<span class="sync-dot" title="Connected"></span>{% endif %}
         </a>
+        <a href="/settings" class="nav-link {% if nav == 'settings' %}active{% endif %}">
+          {{ icon('settings') }}<span>Settings</span>
+        </a>
       </nav>
       <div class="sidebar-foot">
         <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle dark mode">
