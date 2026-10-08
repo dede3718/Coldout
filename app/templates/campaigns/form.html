@@ -15,7 +15,7 @@
 {% endif %}
 
 <div class="settings-layout">
-  <form method="post" class="panel form" data-warn-unsaved
+  <form method="post" class="panel form" id="campaign-form" data-warn-unsaved
         action="{{ '/campaigns/%d/settings' % campaign.id if campaign else '/campaigns' }}" novalidate>
     {% if form.errors %}<div class="form-alert" role="alert">Please fix the highlighted fields.</div>{% endif %}
 
@@ -92,6 +92,40 @@
       <a class="btn btn-ghost" href="{{ '/campaigns/%d' % campaign.id if campaign else '/campaigns' }}">Cancel</a>
     </div>
   </form>
+
+  {% if not campaign %}
+  <div class="side-col template-col">
+    <section class="panel">
+      <h2 class="panel-title">Pipeline</h2>
+      <p class="muted small">The stages your contacts move through. You can rename, add or remove stages later.</p>
+      {% if form.errors.template %}<p class="field-error">{{ form.errors.template }}</p>{% endif %}
+      <div class="template-list" role="radiogroup" aria-label="Pipeline template">
+        {% for t in templates %}
+        <div class="template-option">
+          <label class="template-card">
+            <input type="radio" name="template" value="{{ t.key }}" form="campaign-form"
+                   {% if t.key == chosen_template %}checked{% endif %}>
+            <span class="template-body">
+              <strong>{{ t.name }}</strong>
+              <span class="muted small">{{ t.description }}</span>
+              <span class="template-stages">
+                {% for st in t.stages %}<span class="template-stage" {% if st.role %}title="Automated"{% endif %}><span class="dot c-{{ st.color }}"></span>{{ st.name }}</span>{% endfor %}
+              </span>
+            </span>
+          </label>
+          {% if t.saved_id %}
+          <form method="post" action="/templates/{{ t.saved_id }}/delete" class="template-delete"
+                data-confirm="Delete the template “{{ t.name }}”? Campaigns already made from it keep their stages."
+                data-confirm-ok="Delete">
+            <button class="icon-btn" aria-label="Delete template {{ t.name }}">{{ icon('trash', 14) }}</button>
+          </form>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+  {% endif %}
 
   {% if campaign %}
   <div class="side-col">

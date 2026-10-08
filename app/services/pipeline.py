@@ -26,6 +26,10 @@ def _snapshot(e: Enrollment) -> dict:
             "archived_at": e.archived_at, "change_ids": []}
 
 
+# Stages reached only after the contact replied: the conversation continues in Outlook from here.
+CONVERSATION_ROLES = ("replied", "your_turn", "their_turn", "agreed", "meeting", "meeting_done", "won", "lost")
+
+
 def role_stage(session: Session, campaign_id: int, role: str) -> Stage | None:
     return session.exec(
         select(Stage).where(Stage.campaign_id == campaign_id, Stage.system_role == role)

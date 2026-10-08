@@ -28,7 +28,9 @@ from app.services.outlook import ReceivedEmail
 OVERLAP = timedelta(days=2)       # re-scan a little before the last sync, in case Outlook was offline
 FOLLOW_UP_GAP = timedelta(hours=24)
 AUTO_INTERVAL = timedelta(minutes=10)
-WAITING_ROLES = ("new", "contacted", "follow_up")
+# Stages where an email in that direction is expected (used to pick the campaign an email belongs to).
+WAITING_FOR_SENT = ("new", "contacted", "follow_up", "replied", "your_turn")
+WAITING_FOR_REPLY = ("new", "contacted", "follow_up", "their_turn")
 _lock = threading.Lock()
 
 
@@ -59,6 +61,7 @@ class SyncReport:
     moved: int = 0
     follow_ups: int = 0
     replies: int = 0
+    answered: int = 0
     auto_replies: int = 0
     recorded: int = 0
     needs_review: int = 0
@@ -69,7 +72,7 @@ class SyncReport:
     def summary(self) -> str:
         note = (" Outlook was just started, so your latest emails may only show up on the next sync."
                 if self.outlook_just_started else "")
-        if not (self.moved or self.follow_ups or self.replies or self.auto_replies
+        if not (self.moved or self.follow_ups or self.replies or self.answered or self.auto_replies
                 or self.recorded or self.needs_review):
             plural = "s" if self.scanned != 1 else ""
             return f"Checked {self.scanned} email{plural}: nothing new for your contacts.{note}"
@@ -80,6 +83,8 @@ class SyncReport:
             parts.append(f"{self.follow_ups} follow-up{'s' if self.follow_ups != 1 else ''} counted")
         if self.replies:
             parts.append(f"{self.replies} repl{'ies' if self.replies != 1 else 'y'} received")
+        if self.answered:
+            parts.append(f"{self.answered} answer{'s' if self.answered != 1 else ''} to replies sent")
         if self.auto_replies:
             parts.append(f"{self.auto_replies} automatic repl{'ies' if self.auto_replies != 1 else 'y'} ignored")
         if self.recorded:
@@ -89,9 +94,10 @@ class SyncReport:
         return "Outlook sync: " + ", ".join(parts) + "." + note
 
 
-def _candidates(session: Session, contact: Contact, at: datetime) -> tuple[list, list, int]:
+def _candidates(session: Session, contact: Contact, at: datetime, direction: str) -> tuple[list, list, int]:
     """(waiting enrollments, other active enrollments, how many were too new for this email)."""
     waiting, other, too_new = [], [], 0
+    waiting_roles = WAITING_FOR_SENT if direction == "out" else WAITING_FOR_REPLY
     rows = session.exec(
         select(Enrollment, Stage).join(Stage, Stage.id == Enrollment.stage_id)
         .join(Campaign, Campaign.id == Enrollment.campaign_id)
@@ -101,7 +107,7 @@ def _candidates(session: Session, contact: Contact, at: datetime) -> tuple[list,
     for enrollment, stage in rows:
         if at < enrollment.created_at:
             too_new += 1
-        elif stage.system_role in WAITING_ROLES:
+        elif stage.system_role in waiting_roles:
             waiting.append((enrollment, stage))
         else:
             other.append((enrollment, stage))
@@ -139,7 +145,7 @@ def apply_sent(session: Session, enrollment: Enrollment, stage: Stage, subject: 
                at: datetime, key: str) -> tuple[str, str]:
     """Apply one sent email to one campaign membership.
 
-    Returns (outcome, action): outcome is "moved", "follow_up" or "recorded"; action is plain words.
+    Returns (outcome, action): outcome is "moved", "follow_up", "answered" or "recorded"; action is plain words.
     """
     outcome = "recorded"
     if stage.system_role in ("new", "follow_up"):
@@ -163,6 +169,13 @@ def apply_sent(session: Session, enrollment: Enrollment, stage: Stage, subject: 
             action = "follow-up counted" if last is not None else "contact date recorded"
         else:
             action = "recorded (same day as the last email)"
+    elif stage.system_role in ("replied", "your_turn"):
+        target = pipeline.role_stage(session, enrollment.campaign_id, "their_turn")
+        if target is not None:
+            pipeline.move_enrollments(session, [enrollment], target.id, source="sync", now=at)
+            outcome, action = "answered", f"you answered — moved to {target.name}"
+        else:
+            action = f"recorded (already in “{stage.name}”)"
     else:
         action = f"recorded (already in “{stage.name}”)"
     _record_message(session, enrollment, "out", subject, at, key)
@@ -173,7 +186,7 @@ def apply_sent(session: Session, enrollment: Enrollment, stage: Stage, subject: 
 def apply_reply(session: Session, enrollment: Enrollment, stage: Stage, subject: str,
                 at: datetime, key: str) -> tuple[str, str]:
     """Apply one received reply: waiting contacts move to Replied; others just get it recorded."""
-    if stage.system_role in WAITING_ROLES:
+    if stage.system_role in WAITING_FOR_REPLY:
         target = pipeline.role_stage(session, enrollment.campaign_id, "replied")
         pipeline.move_enrollments(session, [enrollment], target.id, source="sync", now=at)
         outcome, action = "replied", "moved to Replied"
@@ -194,6 +207,8 @@ def _count(report: SyncReport, outcome: str) -> None:
         report.follow_ups += 1
     elif outcome == "replied":
         report.replies += 1
+    elif outcome == "answered":
+        report.answered += 1
     else:
         report.recorded += 1
 
@@ -231,7 +246,7 @@ def sync_emails(session: Session, emails, report: SyncReport | None = None) -> S
                 session.add(record)
                 session.commit()
                 continue
-            waiting, other, too_new = _candidates(session, contact, at)
+            waiting, other, too_new = _candidates(session, contact, at, direction)
             if len(waiting) == 1:
                 enrollment, stage = waiting[0]
                 outcome, record.action = APPLY[direction](

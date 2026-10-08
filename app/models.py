@@ -27,7 +27,8 @@ SQLModel.metadata.naming_convention = {
 STAGE_KINDS = ("open", "won", "lost")
 # Stages with a system role are used by automation (follow-up rule, reply classification).
 # They can be renamed and recoloured but not deleted.
-SYSTEM_ROLES = ("new", "contacted", "follow_up", "replied", "won", "lost")
+SYSTEM_ROLES = ("new", "contacted", "follow_up", "replied", "your_turn", "their_turn", "agreed", "meeting",
+                "meeting_done", "won", "lost")
 
 
 def utcnow() -> datetime:
@@ -194,6 +195,14 @@ class AiCall(Timestamped, table=True):
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float = 0.0
+
+
+class PipelineTemplate(Timestamped, table=True):
+    """A pipeline you saved from a campaign ("Save as template"), offered when creating campaigns."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(max_length=60, unique=True)
+    # [{"name": ..., "kind": "open|won|lost", "color": ..., "role": system role or null}, ...] in order
+    stages: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
 
 
 class Judgment(Timestamped, table=True):
