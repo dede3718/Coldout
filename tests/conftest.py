@@ -16,6 +16,8 @@ def isolated_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(keys, "ENV_FILE", tmp_path / ".env")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+    from app.services import draft_jobs
+    draft_jobs._jobs.clear()  # bulk-drafting progress lives in memory: don't leak between tests
 
 
 class FakeWriter:

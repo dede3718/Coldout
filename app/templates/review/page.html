@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Review drafts{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <a class="crumb" href="/campaigns/{{ campaign.id }}">{{ icon('arrow-left', 14) }} {{ campaign.name }}</a>
+    <h1>Review drafts</h1>
+    <p class="muted">Check each email, edit what you like, then open it in Outlook and send it there. Coldout never sends anything.</p>
+  </div>
+</header>
+{% include "review/_card.html" %}
+{% endblock %}

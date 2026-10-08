@@ -56,6 +56,14 @@
           <datalist id="languages"><option>English</option><option>French</option><option>German</option><option>Italian</option></datalist>
         </div>
       </div>
+      <div class="field">
+        <label for="example_emails">Example emails <span class="label-hint">— optional, 1 to 3 emails whose style you like</span></label>
+        <textarea id="example_emails" name="example_emails" rows="6" maxlength="8000"
+                  placeholder="Paste emails you wrote or received that have the right tone and length. Separate them with a line of dashes (---)."
+                  {% if form.errors.example_emails %}aria-invalid="true"{% endif %}>{{ form.example_emails }}</textarea>
+        <p class="hint">Claude copies their tone, length and structure, never their facts or names.</p>
+        {{ field_error(form, 'example_emails') }}
+      </div>
     </fieldset>
 
     <fieldset class="fieldset">

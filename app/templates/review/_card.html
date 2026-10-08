@@ -1,0 +1,77 @@
+{% from "_macros.html" import icon %}
+{# One draft at a time. Every action replaces this card with the next one. #}
+<div id="review-card" class="review-card" hx-disinherit="*"
+     {% if not draft and job and job.running %}hx-get="/campaigns/{{ campaign.id }}/review/card" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  {% if draft %}
+  <div class="review-progress muted small">Draft {{ position }} of {{ remaining }}{% if job and job.running %} · Claude is still writing more{% endif %}</div>
+  <div class="review-layout">
+    <aside class="panel review-contact">
+      <h2 class="review-name">{{ name }}</h2>
+      <p class="muted">{{ contact.role or "" }}{% if contact.role and company %} · {% endif %}{{ company.name if company else "" }}</p>
+      <p class="small"><span class="dot c-{{ stage.color }}"></span> {{ stage.name }}</p>
+      <dl class="extra-list">
+        <dt>Email</dt><dd>{{ contact.email }}</dd>
+        {% if company and company.sector %}<dt>Sector</dt><dd>{{ company.sector }}</dd>{% endif %}
+        {% if contact.notes %}<dt>Notes</dt><dd>{{ contact.notes }}</dd>{% endif %}
+        {% for key, value in (contact.extra or {}).items() %}<dt>{{ key }}</dt><dd>{{ value }}</dd>{% endfor %}
+      </dl>
+      <button type="button" class="link-btn small" hx-get="/enrollments/{{ enrollment.id }}/panel" hx-target="#drawer-body"
+              hx-swap="innerHTML">Open full contact</button>
+    </aside>
+
+    <section class="panel review-email">
+      <form class="draft-editor" id="draft-form" hx-post="/messages/{{ draft.id }}/save"
+            hx-trigger="input delay:700ms, change" hx-target="#draft-save-state" hx-swap="innerHTML" hx-sync="this:replace">
+        <div class="draft-status">
+          <span class="muted small">This draft cost ${{ "%.3f" | format(draft_cost) }} · autosaves as you type</span>
+          <span class="muted small" id="draft-save-state" aria-live="polite"></span>
+        </div>
+        <label class="field">
+          <span class="label-hint">Subject</span>
+          <input type="text" name="subject" value="{{ draft.subject }}" maxlength="300" autocomplete="off">
+        </label>
+        <label class="field">
+          <span class="label-hint">Message</span>
+          <textarea name="body" rows="14" class="draft-body" spellcheck="true">{{ draft.body }}</textarea>
+        </label>
+      </form>
+      <div class="draft-actions">
+        <button type="button" class="btn btn-primary" data-mail-app data-review-open data-to="{{ contact.email }}"
+                data-used-url="/campaigns/{{ campaign.id }}/review/{{ draft.id }}/opened" data-target="#review-card"
+                title="Ctrl+Enter">✉ Open in Outlook &amp; next</button>
+        <button type="button" class="btn btn-secondary" hx-get="/campaigns/{{ campaign.id }}/review/card?after={{ draft.id }}"
+                hx-target="#review-card" hx-swap="outerHTML">Skip</button>
+        <button type="button" class="btn btn-ghost" hx-post="/campaigns/{{ campaign.id }}/review/{{ draft.id }}/discard"
+                hx-target="#review-card" hx-swap="outerHTML"
+                data-confirm="Discard this draft?" data-confirm-ok="Discard">{{ icon('trash', 14) }} Discard</button>
+        <span class="muted small review-keys"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> opens in Outlook</span>
+      </div>
+      <details class="regenerate">
+        <summary>Rewrite with Claude…</summary>
+        <form hx-post="/campaigns/{{ campaign.id }}/review/{{ draft.id }}/rewrite" hx-target="#review-card" hx-swap="outerHTML"
+              hx-disabled-elt="find button">
+          <label class="field">
+            <span class="label-hint">What should change? <span class="muted">(optional)</span></span>
+            <input type="text" name="instruction" maxlength="500" autocomplete="off" placeholder="e.g. shorter, mention their certification">
+          </label>
+          <button class="btn btn-secondary" type="submit">
+            <span class="when-idle">{{ icon('sparkle', 16) }} Rewrite</span><span class="when-busy">Claude is writing…</span>
+          </button>
+        </form>
+      </details>
+    </section>
+  </div>
+  {% elif job and job.running %}
+  <div class="empty-state">
+    <h2>Claude is writing the first drafts…</h2>
+    <p class="muted">{{ job.done + job.failed }} of {{ job.total }} done. This page updates by itself.</p>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <h2>{% if remaining %}You've reached the end{% else %}No drafts left to review{% endif %}</h2>
+    <p class="muted">{% if remaining %}{{ remaining }} skipped draft{{ "s" if remaining != 1 }} still waiting.{% else %}Everything is in Outlook or discarded. Once you send them, Outlook sync moves people to “Contacted”.{% endif %}</p>
+    {% if remaining %}<a class="btn btn-primary" href="/campaigns/{{ campaign.id }}/review">Go through the skipped ones</a>{% endif %}
+    <a class="btn btn-ghost" href="/campaigns/{{ campaign.id }}">Back to the campaign</a>
+  </div>
+  {% endif %}
+</div>

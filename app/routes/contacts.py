@@ -8,9 +8,10 @@ from sqlmodel import Session, select
 from app.db import get_session
 from app.models import Campaign, Company, Contact, Enrollment, Stage, utcnow
 from app.routes.drafts import email_context
+from app.services.drafting import DraftError
 from app.services import campaigns as camp_svc
 from app.services import contacts as svc
-from app.services import pipeline, undo
+from app.services import draft_jobs, drafting, pipeline, undo
 from app.services.campaigns import ValidationError
 from app.services.contacts import ContactForm
 from app.web import hx_events, redirect, render
@@ -57,6 +58,8 @@ def _list_ctx(session: Session, campaign: Campaign, q: str, stage: str, sort: st
         "tab_total": counts.get(stage_id, 0) if stage_id else total,
         "status": {r.enrollment.id: pipeline.card_status(r.enrollment, r.stage, campaign) for r in rows},
         "pipeline": pipeline.pipeline_status(session, campaign),
+        "drafted": {m.enrollment_id for m in draft_jobs.drafts_to_review(session, campaign.id)},
+        "draft_cost": drafting.estimate_draft_cost(session, campaign),
     }
 
 
@@ -198,6 +201,8 @@ async def campaign_bulk(campaign_id: int, request: Request, session: SessionDep)
     if not enrollments:
         return HTMLResponse("", headers=hx_events(toast=("Select at least one contact.", "error")))
     action = form.get("action")
+    if action == "draft":
+        return _start_drafting(request, session, campaign_id, enrollments)
     if action == "remove":
         token = pipeline.remove_enrollments(session, enrollments)
         return HTMLResponse("", headers=hx_events(
@@ -213,6 +218,46 @@ async def campaign_bulk(campaign_id: int, request: Request, session: SessionDep)
     events = _move_events(session, moved, int(stage_id), token) or {
         "toast": ("They're already in that stage.", "success")}
     return HTMLResponse("", headers=hx_events(**events, selectionDone=True))
+
+
+def _start_drafting(request: Request, session: Session, campaign_id: int, enrollments: list[Enrollment]):
+    writer = request.app.state.draft_writer
+    if not getattr(writer, "available", lambda: True)():
+        return HTMLResponse("", headers=hx_events(toast=("Add your Anthropic API key in Settings first.", "error")))
+    todo, skipped = draft_jobs.eligible(session, enrollments)
+    skipped_note = (" Skipped: " + ", ".join(f"{n} {why}" for why, n in skipped.items()) + ".") if skipped else ""
+    if not todo:
+        return HTMLResponse("", headers=hx_events(toast=("Nobody to draft for." + skipped_note, "error")))
+    if len(todo) > draft_jobs.MAX_PER_RUN:
+        return HTMLResponse("", headers=hx_events(toast=(
+            f"That's {len(todo)} drafts; please pick at most {draft_jobs.MAX_PER_RUN} at a time.", "error")))
+    try:
+        draft_jobs.start(request.app.state.engine, campaign_id, [e.id for e in todo], writer,
+                         inline=request.app.state.run_jobs_inline)
+    except DraftError as e:
+        return HTMLResponse("", headers=hx_events(toast=(str(e), "error")))
+    n = len(todo)
+    return HTMLResponse("", headers=hx_events(
+        toast=(f"Claude is writing {n} draft{'s' if n != 1 else ''}. Keep working, they'll appear as they're ready."
+               + skipped_note, "success"),
+        selectionDone=True, draftJobChanged=True))
+
+
+@router.get("/campaigns/{campaign_id}/draft-job")
+def draft_job_status(campaign_id: int, request: Request, session: SessionDep):
+    """Progress banner on the campaign page: writing / ready to review. Polls while a run is going."""
+    campaign = _campaign(session, campaign_id)
+    job = draft_jobs.current(campaign_id)
+    events = {}
+    if job is not None and job.finished and not job.announced:
+        job.announced = True
+        message = f"{job.done} draft{'s' if job.done != 1 else ''} ready to review."
+        if job.stopped:
+            message = f"Stopped after {job.done} draft{'s' if job.done != 1 else ''}: {job.stopped}"
+        events = {"toast": (message, "error" if job.stopped else "success"), "contactsChanged": True}
+    return render(request, "contacts/_draft_job.html", {
+        "campaign": campaign, "job": job, "to_review": len(draft_jobs.drafts_to_review(session, campaign_id)),
+    }, headers=hx_events(**events))
 
 
 @router.post("/undo/{token}")
