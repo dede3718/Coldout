@@ -97,3 +97,23 @@ def test_schema_sent_is_strict():
     ClaudeWriter(fake_client(claude_reply(GOOD), captured=captured)).write("claude-sonnet-5-5", "S", "U")
     schema = json.loads(captured[0].content)["output_config"]["format"]["schema"]
     assert schema["additionalProperties"] is False and set(schema["properties"]) == {"subject", "body"}
+
+
+def test_campaign_brief_is_sent_as_a_cached_system_block(session, campaign):
+    from tests.test_drafting import add
+    captured = []
+    _, enrollment = add(session, campaign)
+    system, user, _ = drafting.build_prompt(session, enrollment)
+    ClaudeWriter(fake_client(claude_reply(GOOD), captured=captured)).write("claude-sonnet-5-5", system, user)
+    sent = json.loads(captured[0].content)["system"]
+    assert [b["type"] for b in sent] == ["text", "text"]
+    assert "cache_control" not in sent[0] and sent[1]["cache_control"] == {"type": "ephemeral"}
+    assert sent[1]["text"].startswith("Campaign brief:")
+
+
+def test_cache_usage_is_read_from_the_response():
+    reply = claude_reply(GOOD)
+    reply["usage"].update({"input_tokens": 200, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 900})
+    result = ClaudeWriter(fake_client(reply)).write("claude-sonnet-5-5", "S", "U")
+    assert (result.input_tokens, result.cache_read_tokens, result.cache_write_tokens) == (200, 900, 0)
+    assert result.cost_usd == pytest.approx((200 * 2 + 900 * 0.1 * 2 + 900 * 10) / 1_000_000)

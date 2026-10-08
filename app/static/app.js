@@ -368,6 +368,21 @@
       confirmOk: `Delete ${n} contact${n > 1 ? "s" : ""}` } });
     if (ok) htmx.ajax("POST", bulkBar().getAttribute("hx-post"), { values: { ids: [...selected] }, swap: "none" });
   });
+  document.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-bulk-draft]");
+    if (!btn) return;
+    const n = selected.size;
+    if (n > Number(btn.dataset.max)) {
+      toast(`Please pick at most ${btn.dataset.max} contacts at a time (you picked ${n}).`, "error");
+      return;
+    }
+    const cost = (n * Number(btn.dataset.draftCost)).toFixed(2);
+    const ok = await askConfirm({ dataset: {
+      confirm: `Let Claude write drafts for ${n} contact${n > 1 ? "s" : ""}? About $${cost}. ` +
+               "People who already have a draft, have replied, or have no email address are skipped. Nothing is sent.",
+      confirmOk: `Write ${n} draft${n > 1 ? "s" : ""}` } });
+    if (ok) htmx.ajax("POST", bulkBar().getAttribute("hx-post"), { values: { action: "draft", ids: [...selected] }, swap: "none" });
+  });
   // The Move button submits the bar; add the selected ids to that request.
   document.body.addEventListener("htmx:configRequest", (e) => {
     if (e.detail.elt === bulkBar()) e.detail.parameters.ids = [...selected];
@@ -553,10 +568,19 @@
     link.click();
     link.remove();
     htmx.ajax("POST", btn.dataset.usedUrl, {
-      target: "#email-section", swap: "outerHTML", values: Object.fromEntries(new FormData(form)),
+      target: btn.dataset.target || "#email-section", swap: "outerHTML", values: Object.fromEntries(new FormData(form)),
     }).then(() => {
       if (url.length > MAILTO_SAFE_LENGTH) toast("This email is long. If the text looks cut off in Outlook, use “Copy text” and paste it instead.", "error");
     });
+  });
+
+  // Review screen: Ctrl+Enter = "Open in Outlook & next" (works while typing in the email).
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !e.ctrlKey || e.altKey || e.shiftKey) return;
+    const open = document.querySelector("[data-review-open]");
+    if (!open || document.getElementById("confirm-dialog").open) return;
+    e.preventDefault();
+    open.click();
   });
 
   // "Copy text": put the message on the clipboard, then tell Coldout the draft was used (also saves edits).

@@ -77,6 +77,7 @@ class Campaign(Timestamped, table=True):
     follow_up_days: int = 5
     max_follow_ups: int = 2
     model: str = DEFAULT_MODEL
+    example_emails: str = ""  # 1-3 emails whose style the drafts should follow (part of the cached brief)
     custom_fields: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     archived_at: Optional[datetime] = None
 
@@ -196,6 +197,8 @@ class AiCall(Timestamped, table=True):
     model: str
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_write_tokens: int = 0  # prompt caching: brief written to the cache (1.25x price)
+    cache_read_tokens: int = 0   # ... or read back from it (0.1x price)
     cost_usd: float = 0.0
 
 

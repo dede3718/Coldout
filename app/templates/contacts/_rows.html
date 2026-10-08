@@ -6,7 +6,7 @@
     data-ctx-name="{{ r.name }}" data-ctx-campaign="{{ campaign.name }}">
   <td class="select-cell"><input type="checkbox" data-select-id="{{ r.enrollment.id }}" aria-label="Select {{ r.name }}"></td>
   <td>
-    <span class="cell-main">{{ r.name }}</span>
+    <span class="cell-main">{{ r.name }}{% if r.enrollment.id in drafted %} <span class="draft-chip" title="A draft is waiting for review">Draft</span>{% endif %}</span>
     <span class="cell-sub">{{ r.contact.email or "No email" }}</span>
   </td>
   <td>{{ r.company.name if r.company else "—" }}</td>

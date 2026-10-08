@@ -71,7 +71,7 @@ ROLE_DEFAULTS = {
     "won": ("Won", "won"), "lost": ("Lost", "lost"),
 }
 
-CAMPAIGN_TEXT_FIELDS = ("name", "about_me", "the_ask", "why_them", "tone", "language", "model")
+CAMPAIGN_TEXT_FIELDS = ("name", "about_me", "the_ask", "why_them", "tone", "language", "model", "example_emails")
 
 
 class ValidationError(Exception):
@@ -91,6 +91,7 @@ class CampaignForm:
     follow_up_days: str = "5"
     max_follow_ups: str = "2"
     model: str = MODEL_CHOICES[0][0]
+    example_emails: str = ""
     errors: dict[str, str] = field(default_factory=dict)
 
     @classmethod
@@ -109,6 +110,8 @@ class CampaignForm:
             errors["name"] = "Give the campaign a name."
         elif len(clean["name"]) > 120:
             errors["name"] = "Keep the name under 120 characters."
+        if len(clean["example_emails"]) > 8000:
+            errors["example_emails"] = "Keep the examples under 8,000 characters (about three emails)."
         if clean["model"] not in {m for m, _ in MODEL_CHOICES}:
             errors["model"] = "Pick one of the listed models."
         for key, lo, hi in (("follow_up_days", 1, 60), ("max_follow_ups", 0, 5)):

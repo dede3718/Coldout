@@ -504,3 +504,24 @@ tr.is-ignored .map-header, tr.is-ignored .map-samples { opacity: .45; text-decor
 .decision-actions select { min-height: 38px; }
 .decision-other { display: flex; gap: 6px; align-items: center; }
 .nav-count[hidden] { display: none; }
+
+/* ---- Bulk drafting ---- */
+.draft-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 14px; margin: 0 0 14px;
+  background: var(--accent-soft); border: 1px solid var(--accent); border-radius: var(--radius); }
+.draft-banner progress { flex: 1 1 160px; max-width: 280px; height: 8px; accent-color: var(--accent); }
+.draft-problem { color: var(--danger); font-size: .88rem; }
+.spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent;
+  animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.draft-chip { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; font-size: .7rem; font-weight: 600;
+  vertical-align: middle; background: var(--accent-soft); color: var(--accent); }
+
+/* ---- Review drafts ---- */
+.review-progress { margin-bottom: 10px; }
+.review-layout { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.review-contact { position: sticky; top: 20px; }
+.review-name { margin: 0 0 2px; font-size: 1.2rem; }
+.review-contact .extra-list { margin: 12px 0; }
+.review-email .draft-body { min-height: 320px; }
+.review-keys { margin-left: auto; }
+@media (max-width: 900px) { .review-layout { grid-template-columns: 1fr; } .review-contact { position: static; } }

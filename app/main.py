@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import BASE_DIR, DB_URL
 from app.db import make_engine, run_migrations
-from app.routes import campaigns, contacts, drafts, imports, inbox, sync
+from app.routes import campaigns, contacts, drafts, imports, inbox, review, sync
 from app.services import mail_sync
 from app.services.drafting import ClaudeWriter
 from app.services.reply_sorting import JevSorter
@@ -41,6 +41,7 @@ def create_app(engine: Engine | None = None, migrate: bool = True, background: b
     app.state.draft_writer = draft_writer or ClaudeWriter()  # tests pass a fake: no API calls, no cost
     app.state.compose = compose or open_compose_window       # opens an Outlook compose window
     app.state.reply_sorter = reply_sorter or JevSorter()     # tests pass a fake; does nothing without a key
+    app.state.run_jobs_inline = not background               # tests: bulk drafting runs without threads
     templates.env.globals["needs_you_count"] = lambda: inbox.needs_you_count(app.state.engine)
     app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
     app.include_router(campaigns.router)
@@ -49,6 +50,7 @@ def create_app(engine: Engine | None = None, migrate: bool = True, background: b
     app.include_router(sync.router)
     app.include_router(drafts.router)
     app.include_router(inbox.router)
+    app.include_router(review.router)
 
     @app.get("/healthz")
     def healthz():

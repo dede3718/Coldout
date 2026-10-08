@@ -1,0 +1,21 @@
+{# Bulk drafting progress / drafts waiting for review. Polls every 2 s while Claude is writing. #}
+<div id="draft-job" hx-get="/campaigns/{{ campaign.id }}/draft-job" hx-swap="outerHTML" hx-disinherit="*"
+     hx-trigger="{{ 'every 2s' if job and job.running else 'draftJobChanged from:body' }}">
+  {% if job and job.running %}
+  <div class="draft-banner" role="status">
+    <span class="spinner" aria-hidden="true"></span>
+    <span>Claude is writing drafts: <strong>{{ job.done + job.failed }} of {{ job.total }}</strong></span>
+    <progress max="{{ job.total }}" value="{{ job.done + job.failed }}"></progress>
+    {% if to_review %}<a class="btn btn-small btn-secondary" href="/campaigns/{{ campaign.id }}/review">Start reviewing ({{ to_review }})</a>{% endif %}
+  </div>
+  {% elif to_review or (job and (job.failed or job.stopped)) %}
+  <div class="draft-banner" role="status">
+    {% if to_review %}
+    <span><strong>{{ to_review }} draft{{ "s" if to_review != 1 }}</strong> ready to review.</span>
+    <a class="btn btn-small btn-primary" href="/campaigns/{{ campaign.id }}/review">Review drafts</a>
+    {% endif %}
+    {% if job and job.stopped %}<span class="draft-problem">Stopped early: {{ job.stopped }}</span>
+    {% elif job and job.failed %}<span class="draft-problem" title="{{ job.errors | join(' · ') }}">{{ job.failed }} failed: {{ job.errors[0] if job.errors }}</span>{% endif %}
+  </div>
+  {% endif %}
+</div>
