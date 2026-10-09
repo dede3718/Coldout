@@ -12,7 +12,9 @@ from app.config import BASE_DIR, DATA_DIR, DB_URL
 def make_engine(url: str = DB_URL, **kwargs) -> Engine:
     if url.startswith("sqlite:///") and ":memory:" not in url:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(url, connect_args={"check_same_thread": False}, **kwargs)
+    # timeout: bulk drafting (3 threads) and the Outlook sync can write at the same moment; wait up to 30 s
+    # for the other writer instead of failing with "database is locked" after SQLite's default 5 s.
+    engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30}, **kwargs)
 
     @event.listens_for(engine, "connect")
     def _sqlite_pragmas(dbapi_conn, _record):
