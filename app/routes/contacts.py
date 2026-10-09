@@ -256,6 +256,8 @@ def draft_job_status(campaign_id: int, request: Request, session: SessionDep):
     if job is not None and job.finished and not job.announced:
         job.announced = True
         message = f"{job.done} draft{'s' if job.done != 1 else ''} ready to review."
+        if job.skipped:
+            message += f" {job.skipped} skipped: they changed meanwhile (new draft, reply...)."
         if job.stopped:
             message = f"Stopped after {job.done} draft{'s' if job.done != 1 else ''}: {job.stopped}"
         events = {"toast": (message, "error" if job.stopped else "success"), "contactsChanged": True}

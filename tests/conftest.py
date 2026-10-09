@@ -18,6 +18,8 @@ def isolated_settings(tmp_path, monkeypatch):
     monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
     from app.services import draft_jobs
     draft_jobs._jobs.clear()  # bulk-drafting progress lives in memory: don't leak between tests
+    from app import config
+    monkeypatch.setattr(config, "TRUSTED_HOSTS", config.TRUSTED_HOSTS | {"testserver"})  # TestClient's host
 
 
 class FakeWriter:

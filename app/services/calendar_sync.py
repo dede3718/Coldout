@@ -38,13 +38,14 @@ class CalendarReport:
         return out
 
 
-def _candidates(session: Session, contact: Contact) -> list[tuple[Enrollment, Stage]]:
+def _candidates(session: Session, contact: Contact, start: datetime) -> list[tuple[Enrollment, Stage]]:
+    """Campaigns this meeting can belong to. Like emails, meetings from before they joined don't count."""
     rows = session.exec(
         select(Enrollment, Stage).join(Stage, Stage.id == Enrollment.stage_id)
         .join(Campaign, Campaign.id == Enrollment.campaign_id)
         .where(Enrollment.contact_id == contact.id, Enrollment.archived_at.is_(None), Campaign.archived_at.is_(None))
     ).all()
-    usable = [(e, s) for e, s in rows if s.system_role in PRE_MEETING
+    usable = [(e, s) for e, s in rows if s.system_role in PRE_MEETING and start >= e.created_at
               and pipeline.role_stage(session, e.campaign_id, "meeting") is not None]
     return sorted(usable, key=lambda es: (PRE_MEETING.index(es[1].system_role), -es[0].id))
 
@@ -92,7 +93,7 @@ def sync_meetings(session: Session, meetings, since: datetime, until: datetime,
                 session.commit()
                 continue
             if row is None:
-                picked = _candidates(session, contact)
+                picked = _candidates(session, contact, m.start)
                 enrollment = picked[0][0] if picked else None
                 row = Meeting(external_id=key, contact_id=contact.id, start_at=m.start, end_at=m.end,
                               subject=m.subject, enrollment_id=enrollment.id if enrollment else None)

@@ -21,8 +21,9 @@ def meeting(email="ana@coop.example", start_in=timedelta(days=2), minutes=30, gi
                            attendees=[email], cancelled=cancelled)
 
 
-def agreed(session, campaign, name="Ana", email="ana@coop.example"):
+def agreed(session, campaign, name="Ana", email="ana@coop.example", joined_days_ago=20):
     _, e = add(session, campaign, name, email)
+    e.created_at = NOW - timedelta(days=joined_days_ago)  # in the campaign well before the meetings below
     pipeline.move_enrollments(session, [e], role(session, campaign, "agreed").id)
     session.commit()
     return e
@@ -144,9 +145,9 @@ def test_declined_contacts_are_not_moved(session, campaign):
 # ---- Through the Outlook sync --------------------------------------------------------------------------
 
 class CalendarOutlook(FakeOutlook):
-    def __init__(self, meetings, scanned=5, **kw):
+    def __init__(self, meetings, read_ok=True, **kw):
         super().__init__(**kw)
-        self.meetings, self.last_calendar_scanned = meetings, scanned
+        self.meetings, self.last_calendar_read_ok = meetings, read_ok
         self.asked = None
 
     def meetings_between(self, since, until, known_senders):
@@ -168,7 +169,7 @@ def test_calendar_setting_off_and_empty_read_are_safe(session, campaign):
     e = agreed(session, campaign)
     mail_sync.save_settings({"enabled": True})
     mail_sync.run_sync(session, CalendarOutlook([meeting()]), now=NOW)
-    mail_sync.run_sync(session, CalendarOutlook([], scanned=0), now=NOW)  # nothing could be read
+    mail_sync.run_sync(session, CalendarOutlook([], read_ok=False), now=NOW)  # the calendar didn't open
     session.expire_all()
     assert e.stage_id == role(session, campaign, "meeting").id
     mail_sync.save_settings({"read_calendar": False})
@@ -247,7 +248,7 @@ def test_calendar_reader_skips_other_meetings_without_reading_them():
     found = list(source.meetings_between(datetime.now(timezone.utc) - timedelta(days=30),
                                          datetime.now(timezone.utc) + timedelta(days=180), {"ana@coop.example"}))
     assert [(m.external_id, m.attendees, m.subject) for m in found] == [("A", ["ana@coop.example"], "Interview")]
-    assert found[0].start == soon and source.last_calendar_scanned == 2
+    assert found[0].start == soon and source.last_calendar_read_ok is True
 
 
 # ---- Screens --------------------------------------------------------------------------------------------
@@ -275,3 +276,33 @@ def test_sync_page_explains_and_saves_the_calendar_setting(client):
     assert 'name="read_calendar" checked' in html and "never the subject" in html
     client.post("/sync/settings", data={"auto": "on", "read_reply_text": "on", "lookback_days": "14"})
     assert mail_sync.load_settings()["read_calendar"] is False
+
+
+
+# ---- Regressions found by the independent review ------------------------------------------------------
+
+def test_meeting_before_joining_the_campaign_is_ignored(session, campaign):
+    _, e = add(session, campaign, "Ana", "ana@coop.example")  # joined just now
+    sync(session, [meeting(start_in=-timedelta(days=10))])  # an unrelated meeting 10 days ago
+    assert e.stage_id == role(session, campaign, "new").id
+    assert session.exec(select(Meeting)).one().enrollment_id is None
+
+
+def test_deleting_the_only_meeting_is_not_later_marked_done(session, campaign):
+    e = agreed(session, campaign)
+    mail_sync.save_settings({"enabled": True})
+    mail_sync.run_sync(session, CalendarOutlook([meeting()]), now=NOW)
+    mail_sync.run_sync(session, CalendarOutlook([], read_ok=True), now=NOW)  # calendar opened, now empty
+    session.expire_all()
+    assert session.exec(select(Meeting)).one().status == "gone"
+    assert e.stage_id == role(session, campaign, "agreed").id
+    calendar_sync.apply_meetings_done(session, NOW + timedelta(days=5))
+    session.expire_all()
+    assert e.stage_id == role(session, campaign, "agreed").id  # not "Interview done"
+
+
+def test_empty_calendar_reader_reports_it_opened():
+    source = object.__new__(OutlookComSource)
+    source._ns = type("NS", (), {"Stores": [FakeCalendarStore([])]})()
+    assert list(source.meetings_between(NOW - timedelta(days=30), NOW + timedelta(days=180), {"a@x"})) == []
+    assert source.last_calendar_read_ok is True

@@ -557,8 +557,10 @@
   const MAILTO_SAFE_LENGTH = 1900;  // longer links may get cut off by Windows or the mail app
   document.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-mail-app]");
-    if (!btn) return;
-    const form = document.getElementById("draft-form");
+    if (!btn || btn.dataset.busy) return;  // no double opening on a double click
+    // Each button names its own form: the review card and the side panel can be open at the same time.
+    const form = document.getElementById(btn.dataset.form || "draft-form");
+    btn.dataset.busy = "1";
     const enc = (text) => encodeURIComponent(text.replace(/\r?\n/g, "\r\n"));
     const to = btn.dataset.to.replace(/[?&#%\s]/g, encodeURIComponent);  // keep "@" readable for mail apps
     const url = `mailto:${to}?subject=${enc(form.elements.subject.value)}`
@@ -569,14 +571,15 @@
     link.remove();
     htmx.ajax("POST", btn.dataset.usedUrl, {
       target: btn.dataset.target || "#email-section", swap: "outerHTML", values: Object.fromEntries(new FormData(form)),
-    }).then(() => {
+    }).finally(() => { delete btn.dataset.busy; }).then(() => {
       if (url.length > MAILTO_SAFE_LENGTH) toast("This email is long. If the text looks cut off in Outlook, use “Copy text” and paste it instead.", "error");
     });
   });
 
   // Review screen: Ctrl+Enter = "Open in Outlook & next" (works while typing in the email).
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || !e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (e.key !== "Enter" || !e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;  // held key: once only
+    if (e.target.closest("#drawer")) return;  // typing in the side panel is not the review card
     const open = document.querySelector("[data-review-open]");
     if (!open || document.getElementById("confirm-dialog").open) return;
     e.preventDefault();
@@ -587,7 +590,7 @@
   document.addEventListener("click", async (e) => {
     const btn = e.target.closest("[data-copy-draft]");
     if (!btn) return;
-    const form = document.getElementById("draft-form");
+    const form = document.getElementById(btn.dataset.form || "draft-form");
     const text = form.elements.body.value;
     let copied = false;
     try {

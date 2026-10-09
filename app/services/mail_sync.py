@@ -427,10 +427,10 @@ def run_sync(session: Session, source_factory, now: datetime | None = None, sort
             raise
         report = sync_emails(session, sent + received, sorter=sorter)
         if meetings is not None:
-            # Only treat missing meetings as removed if the calendar was really read (a failed read looks empty).
-            scanned = getattr(source, "last_calendar_scanned", None)
+            # Only treat missing meetings as removed if the calendar really opened (a failed read looks empty).
+            read_ok = getattr(source, "last_calendar_read_ok", None)
             report.calendar = calendar_sync.sync_meetings(session, meetings, cal_since, cal_until, now,
-                                                          check_removed=scanned is None or scanned > 0)
+                                                          check_removed=read_ok is None or read_ok)
         report.outlook_just_started = just_started
         newest_out = max((e.sent_at for e in sent), default=cursor_out or since_out)
         newest_in = max((e.received_at for e in received), default=cursor_in or since_in)
@@ -474,7 +474,7 @@ class _Borrowed:
     def outbox_count(self):
         return self.source.outbox_count() if hasattr(self.source, "outbox_count") else 0
 
-    def __getattr__(self, name):  # meetings_between, last_calendar_scanned: only if the real source has them
+    def __getattr__(self, name):  # meetings_between, last_calendar_read_ok: only if the real source has them
         return getattr(self.source, name)
 
 

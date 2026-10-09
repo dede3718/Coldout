@@ -20,11 +20,11 @@
     </aside>
 
     <section class="panel review-email">
-      <form class="draft-editor" id="draft-form" hx-post="/messages/{{ draft.id }}/save"
-            hx-trigger="input delay:700ms, change" hx-target="#draft-save-state" hx-swap="innerHTML" hx-sync="this:replace">
+      <form class="draft-editor" id="review-draft-form" hx-post="/messages/{{ draft.id }}/save"
+            hx-trigger="input delay:700ms, change" hx-target="#review-save-state" hx-swap="innerHTML" hx-sync="this:replace">
         <div class="draft-status">
           <span class="muted small">This draft cost ${{ "%.3f" | format(draft_cost) }} · autosaves as you type</span>
-          <span class="muted small" id="draft-save-state" aria-live="polite"></span>
+          <span class="muted small" id="review-save-state" aria-live="polite"></span>
         </div>
         <label class="field">
           <span class="label-hint">Subject</span>
@@ -36,7 +36,7 @@
         </label>
       </form>
       <div class="draft-actions">
-        <button type="button" class="btn btn-primary" data-mail-app data-review-open data-to="{{ contact.email }}"
+        <button type="button" class="btn btn-primary" data-mail-app data-review-open data-form="review-draft-form" data-to="{{ contact.email }}"
                 data-used-url="/campaigns/{{ campaign.id }}/review/{{ draft.id }}/opened" data-target="#review-card"
                 title="Ctrl+Enter">✉ Open in Outlook &amp; next</button>
         <button type="button" class="btn btn-secondary" hx-get="/campaigns/{{ campaign.id }}/review/card?after={{ draft.id }}"
@@ -64,7 +64,7 @@
   {% elif job and job.running %}
   <div class="empty-state">
     <h2>Claude is writing the first drafts…</h2>
-    <p class="muted">{{ job.done + job.failed }} of {{ job.total }} done. This page updates by itself.</p>
+    <p class="muted">{{ job.done + job.failed + job.skipped }} of {{ job.total }} done. This page updates by itself.</p>
   </div>
   {% else %}
   <div class="empty-state">

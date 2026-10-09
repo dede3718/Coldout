@@ -31,3 +31,7 @@ MODELS_WITH_FALLBACK = {"claude-sonnet-5-5", "claude-opus-5-5"}
 ENV_FILE = BASE_DIR / ".env"
 
 STAGE_COLORS = ["slate", "blue", "violet", "amber", "green", "red", "teal", "pink"]
+
+# Coldout only answers requests addressed to this PC. A website can't reach it by pointing its own domain
+# name at 127.0.0.1 ("DNS rebinding"), because the browser then sends that domain name as the Host.
+TRUSTED_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
