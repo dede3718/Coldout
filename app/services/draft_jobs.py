@@ -28,6 +28,7 @@ class DraftJob:
     enrollment_ids: list[int]
     done: int = 0
     failed: int = 0
+    skipped: int = 0  # changed since the run started (got a draft, replied, declined...): left alone
     errors: list[str] = field(default_factory=list)
     stopped: str | None = None  # why the run stopped early
     finished: bool = False
@@ -106,6 +107,11 @@ def _one(engine, job: DraftJob, writer, enrollment_id: int) -> None:
         try:
             if enrollment is None or enrollment.archived_at is not None:
                 raise DraftError("no longer in the campaign")
+            # Things change during a long run: you may have written or sent a draft for them, or they replied.
+            if not eligible(session, [enrollment])[0]:
+                with _lock:
+                    job.skipped += 1
+                return
             drafting.generate_draft(session, enrollment, writer)
             with _lock:
                 job.done += 1

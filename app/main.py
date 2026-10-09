@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.engine import Engine
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app import config
 from app.config import BASE_DIR, DB_URL
 from app.db import make_engine, run_migrations
 from app.routes import campaigns, contacts, drafts, imports, inbox, review, sync
@@ -17,6 +18,13 @@ from app.services.drafting import ClaudeWriter
 from app.services.reply_sorting import JevSorter
 from app.services.outlook import OutlookComSource, open_compose_window
 from app.web import render, templates, update_pending
+
+
+def _hostname(host_header: str) -> str:
+    """'127.0.0.1:8420' -> '127.0.0.1', '[::1]:8420' -> '[::1]'."""
+    if host_header.startswith("["):
+        return host_header.split("]")[0] + "]"
+    return host_header.rsplit(":", 1)[0]
 
 
 def create_app(engine: Engine | None = None, migrate: bool = True, background: bool | None = None,
@@ -59,6 +67,8 @@ def create_app(engine: Engine | None = None, migrate: bool = True, background: b
 
     @app.middleware("http")
     async def same_origin_only(request: Request, call_next):
+        if _hostname(request.headers.get("host") or "") not in config.TRUSTED_HOSTS:
+            return PlainTextResponse("Unknown host", status_code=400)
         # Blocks other websites open in your browser from posting to this local app.
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             origin = request.headers.get("origin")

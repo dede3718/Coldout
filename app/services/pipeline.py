@@ -90,12 +90,18 @@ def apply_undo(session: Session, token: str) -> int:
     entry = undo.pop(token)
     if entry is None:
         return 0
-    _, snapshots = entry
+    kind, snapshots = entry
+    if kind not in ("move", "remove"):  # e.g. a contact-delete token sent here: not ours to undo
+        return 0
     for snap in snapshots:
         e = session.get(Enrollment, snap["enrollment_id"])
         if e is None:
             continue
-        for key in ("stage_id", "stage_entered_at", "last_contacted_at", "follow_up_count", "archived_at"):
+        old_stage = session.get(Stage, snap["stage_id"])
+        keys = ["last_contacted_at", "follow_up_count", "archived_at"]
+        if old_stage is not None and old_stage.archived_at is None:  # never back onto a deleted stage
+            keys += ["stage_id", "stage_entered_at"]
+        for key in keys:
             setattr(e, key, snap[key])
         session.add(e)
         for change_id in snap["change_ids"]:  # the undone move never happened: drop its history entry

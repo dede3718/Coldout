@@ -4,8 +4,8 @@
   {% if job and job.running %}
   <div class="draft-banner" role="status">
     <span class="spinner" aria-hidden="true"></span>
-    <span>Claude is writing drafts: <strong>{{ job.done + job.failed }} of {{ job.total }}</strong></span>
-    <progress max="{{ job.total }}" value="{{ job.done + job.failed }}"></progress>
+    <span>Claude is writing drafts: <strong>{{ job.done + job.failed + job.skipped }} of {{ job.total }}</strong></span>
+    <progress max="{{ job.total }}" value="{{ job.done + job.failed + job.skipped }}"></progress>
     {% if to_review %}<a class="btn btn-small btn-secondary" href="/campaigns/{{ campaign.id }}/review">Start reviewing ({{ to_review }})</a>{% endif %}
   </div>
   {% elif to_review or (job and (job.failed or job.stopped)) %}

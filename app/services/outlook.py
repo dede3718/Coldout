@@ -238,18 +238,19 @@ class OutlookComSource:
 
         For other appointments only the attendee list is looked at; their subject is never read.
         Recurring series are skipped (interviews and sales calls are one-off meetings).
-        Afterwards, last_calendar_scanned says how many appointments were actually looked at.
+        Afterwards, last_calendar_read_ok says whether a calendar could be opened at all: an empty result
+        from a calendar that couldn't be read must not count as "all meetings were deleted".
         """
-        self.last_calendar_scanned = 0
+        self.last_calendar_read_ok = False
         for folder in self._folders(OL_FOLDER_CALENDAR):
             items = folder.Items
             items.Sort("[Start]", True)  # newest first, stop at the cutoff (Restrict() depends on the locale)
+            self.last_calendar_read_ok = True
             for item in items:
                 try:
                     start = _utc(item.StartUTC)
                     if start < since:
                         break
-                    self.last_calendar_scanned += 1
                     if start > until or item.IsRecurring:
                         continue
                     attendees = [a for a in (_smtp(r) for r in item.Recipients) if a in known_senders]
