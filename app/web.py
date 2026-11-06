@@ -8,7 +8,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from app.config import BASE_DIR, MODEL_CHOICES, STAGE_COLORS
+from app.config import BASE_DIR, EXAMPLE_FIDELITY_LABELS, MODEL_CHOICES, STAGE_COLORS
 
 templates = Jinja2Templates(directory=str(BASE_DIR / "app" / "templates"))
 # Templates load once, like the Python code. Re-reading them live made a running app combine old
@@ -75,6 +75,7 @@ templates.env.filters["localtime"] = _localtime
 templates.env.filters["timeago"] = _timeago
 templates.env.globals["MODEL_CHOICES"] = MODEL_CHOICES
 templates.env.globals["STAGE_COLORS"] = STAGE_COLORS
+templates.env.globals["EXAMPLE_FIDELITY_LABELS"] = EXAMPLE_FIDELITY_LABELS
 
 
 def render(request: Request, name: str, context: dict | None = None, status_code: int = 200,

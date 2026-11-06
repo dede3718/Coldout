@@ -93,6 +93,7 @@ class CampaignForm:
     max_follow_ups: str = "2"
     model: str = MODEL_CHOICES[0][0]
     example_emails: str = ""
+    example_fidelity: str = "4"
     booking_link: str = ""
     errors: dict[str, str] = field(default_factory=dict)
 
@@ -102,6 +103,7 @@ class CampaignForm:
             **{f: getattr(c, f) for f in CAMPAIGN_TEXT_FIELDS},
             follow_up_days=str(c.follow_up_days),
             max_follow_ups=str(c.max_follow_ups),
+            example_fidelity=str(c.example_fidelity),
         )
 
     def validate(self) -> dict:
@@ -119,7 +121,9 @@ class CampaignForm:
             errors["booking_link"] = "Paste the full link, starting with https://"
         if clean["model"] not in {m for m, _ in MODEL_CHOICES}:
             errors["model"] = "Pick one of the listed models."
-        for key, lo, hi in (("follow_up_days", 1, 60), ("max_follow_ups", 0, 5)):
+        if not str(self.example_fidelity or "").strip():
+            self.example_fidelity = "4"  # not sent (e.g. an older form): the default
+        for key, lo, hi in (("follow_up_days", 1, 60), ("max_follow_ups", 0, 5), ("example_fidelity", 1, 5)):
             try:
                 value = int(getattr(self, key))
                 if not lo <= value <= hi:

@@ -35,3 +35,12 @@ STAGE_COLORS = ["slate", "blue", "violet", "amber", "green", "red", "teal", "pin
 # Coldout only answers requests addressed to this PC. A website can't reach it by pointing its own domain
 # name at 127.0.0.1 ("DNS rebinding"), because the browser then sends that domain name as the Host.
 TRUSTED_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+
+# How closely drafts follow the campaign's example emails (slider under "Example emails").
+EXAMPLE_FIDELITY_LABELS = {
+    1: "Rigid: uses your example word for word and only fills in the [brackets], e.g. [first name], [company].",
+    2: "Close: keeps your sentences, fills in the [brackets] and may adapt a phrase or two to the person.",
+    3: "Balanced: same structure and points in the same order, freely rephrased.",
+    4: "Style only: same tone, length and structure, but a new email (the default).",
+    5: "Flexible: understands what your example wants to achieve and writes it fresh.",
+}

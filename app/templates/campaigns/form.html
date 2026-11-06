@@ -68,8 +68,22 @@
         <textarea id="example_emails" name="example_emails" rows="6" maxlength="8000"
                   placeholder="Paste emails you wrote or received that have the right tone and length. Separate them with a line of dashes (---)."
                   {% if form.errors.example_emails %}aria-invalid="true"{% endif %}>{{ form.example_emails }}</textarea>
-        <p class="hint">Claude copies their tone, length and structure, never their facts or names.</p>
+        <p class="hint">Put parts that change per person in square brackets, e.g. [first name], [company], [their role].</p>
         {{ field_error(form, 'example_emails') }}
+      </div>
+      {% set fidelity = form.example_fidelity | int if (form.example_fidelity | string).isdigit() else 4 %}
+      <div class="field">
+        <label for="example_fidelity">How closely Claude follows the example</label>
+        <div class="fidelity-scale">
+          <span class="small muted">1 Rigid</span>
+          <input type="range" id="example_fidelity" name="example_fidelity" min="1" max="5" step="1"
+                 value="{{ fidelity }}" data-fidelity data-labels='{{ EXAMPLE_FIDELITY_LABELS | tojson }}'
+                 aria-describedby="fidelity-label">
+          <span class="small muted">5 Flexible</span>
+        </div>
+        <p class="hint" id="fidelity-label" data-fidelity-label><strong>{{ fidelity }}</strong> — {{ EXAMPLE_FIDELITY_LABELS.get(fidelity, "") }}</p>
+        <p class="hint">Applies to first emails; follow-ups and replies use the examples for tone only.</p>
+        {{ field_error(form, 'example_fidelity') }}
       </div>
     </fieldset>
 
