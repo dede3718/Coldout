@@ -551,6 +551,15 @@
     document.querySelectorAll("details.color-picker[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });
   });
 
+  // Example-email slider (campaign brief): show what the chosen level means.
+  document.addEventListener("input", (e) => {
+    const slider = e.target.closest("[data-fidelity]");
+    if (!slider) return;
+    const label = document.querySelector("[data-fidelity-label]");
+    const text = JSON.parse(slider.dataset.labels)[slider.value] || "";
+    label.replaceChildren(Object.assign(document.createElement("strong"), { textContent: slider.value }), ` — ${text}`);
+  });
+
   // ---- Email drafts ----------------------------------------------------------------------
   // "Open in Outlook": a mailto: link opens a new email in the default mail app (the new Outlook) with
   // recipient, subject and text filled in. Then tell Coldout the draft was used (also saves edits).

@@ -61,8 +61,52 @@ def test_cached_part_is_identical_for_every_contact_and_carries_examples(session
     system_a, user_a, _ = drafting.build_prompt(session, first, "mention Ghana")
     system_b, user_b, _ = drafting.build_prompt(session, second)
     assert system_a == system_b and user_a != user_b  # same prefix -> the cache is reused
-    assert "Short and warm." in system_a[1]["text"] and "example_emails_for_style" in system_a[1]["text"]
-    assert "never copy their facts" in system_a[0]["text"].lower()
+    brief = json.loads(system_a[1]["text"].split("Campaign brief:\n", 1)[1])
+    assert "Short and warm." in brief["example_emails"]
+    assert brief["example_emails_rule"].startswith("Match the example emails' tone")  # level 4 = the default
+    assert "example_emails_rule" in system_a[0]["text"] and "originally written to" in system_a[0]["text"]
+
+
+@pytest.mark.parametrize("level,start", [
+    (1, "Use the first example email as a fixed template"),
+    (2, "Stay very close to the example email"),
+    (3, "Keep the example email's structure"),
+    (4, "Match the example emails' tone"),
+    (5, "Understand what the example emails are trying to achieve"),
+])
+def test_fidelity_level_sets_the_rule_for_first_emails(session, campaign, level, start):
+    campaign.example_emails, campaign.example_fidelity = "Dear [first name], ...", level
+    session.add(campaign)
+    _, e = add(session, campaign)
+    system, _, _ = drafting.build_prompt(session, e)
+    rule = json.loads(system[1]["text"].split("Campaign brief:\n", 1)[1])["example_emails_rule"]
+    assert rule.startswith(start) and rule.endswith("use the examples only for tone and style.")
+
+
+def test_no_rule_without_example_emails(session, campaign):
+    campaign.example_fidelity = 1
+    session.add(campaign)
+    _, e = add(session, campaign)
+    system, _, _ = drafting.build_prompt(session, e)
+    assert "example_emails_rule" not in system[1]["text"]
+
+
+def test_fidelity_slider_saved_and_validated(client, session, campaign):
+    form = {"name": campaign.name, "the_ask": "A call", "tone": "Warm", "language": "English",
+            "follow_up_days": "5", "max_follow_ups": "2", "model": "claude-sonnet-5-5"}
+    html = client.get(f"/campaigns/{campaign.id}/settings").text
+    assert 'name="example_fidelity" min="1" max="5"' in html and 'value="4"' in html  # default
+    assert "Style only: same tone, length and structure" in html
+    client.post(f"/campaigns/{campaign.id}/settings", data={**form, "example_fidelity": "1"})
+    session.refresh(campaign)
+    assert campaign.example_fidelity == 1
+    assert "Rigid: uses your example word for word" in client.get(f"/campaigns/{campaign.id}/settings").text
+    for bad in ("0", "6", "abc"):
+        r = client.post(f"/campaigns/{campaign.id}/settings", data={**form, "example_fidelity": bad})
+        assert r.status_code == 422, bad
+    client.post(f"/campaigns/{campaign.id}/settings", data=form)  # older form without the slider -> 4
+    session.refresh(campaign)
+    assert campaign.example_fidelity == 4
 
 
 def test_example_emails_are_saved_and_limited(client, session, campaign):

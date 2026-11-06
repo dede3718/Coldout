@@ -537,3 +537,7 @@ tr.is-ignored .map-header, tr.is-ignored .map-samples { opacity: .45; text-decor
 .referral-list li { display: grid; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .referral-list li:last-child { border-bottom: 0; padding-bottom: 0; }
 .referral-row { display: grid; gap: 6px; }
+
+/* ---- Example-email fidelity slider ---- */
+.fidelity-scale { display: flex; align-items: center; gap: 12px; }
+.fidelity-scale input[type=range] { flex: 1; min-width: 0; height: 28px; accent-color: var(--accent); cursor: pointer; }
