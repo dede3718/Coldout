@@ -71,9 +71,17 @@
         <p class="hint">Put parts that change per person in square brackets, e.g. [first name], [company], [their role].</p>
         {{ field_error(form, 'example_emails') }}
       </div>
+      <div class="field">
+        <label for="follow_up_example">Follow-up example <span class="label-hint">— optional, a follow-up email you like</span></label>
+        <textarea id="follow_up_example" name="follow_up_example" rows="5" maxlength="4000"
+                  placeholder="e.g. Dear [first name], I'm following up on my email about … Would a shorter call suit you better?"
+                  {% if form.errors.follow_up_example %}aria-invalid="true"{% endif %}>{{ form.follow_up_example }}</textarea>
+        <p class="hint">Used for follow-ups, with the same [brackets] and the same slider below.</p>
+        {{ field_error(form, 'follow_up_example') }}
+      </div>
       {% set fidelity = form.example_fidelity | int if (form.example_fidelity | string).isdigit() else 4 %}
       <div class="field">
-        <label for="example_fidelity">How closely Claude follows the example</label>
+        <label for="example_fidelity">How closely Claude follows the examples</label>
         <div class="fidelity-scale">
           <span class="small muted">1 Rigid</span>
           <input type="range" id="example_fidelity" name="example_fidelity" min="1" max="5" step="1"
@@ -82,7 +90,7 @@
           <span class="small muted">5 Flexible</span>
         </div>
         <p class="hint" id="fidelity-label" data-fidelity-label><strong>{{ fidelity }}</strong> — {{ EXAMPLE_FIDELITY_LABELS.get(fidelity, "") }}</p>
-        <p class="hint">Applies to first emails; follow-ups and replies use the examples for tone only.</p>
+        <p class="hint">Applies to first emails and, if you gave one, to follow-ups. Replies use the examples for tone only.</p>
         {{ field_error(form, 'example_fidelity') }}
       </div>
     </fieldset>

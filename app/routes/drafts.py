@@ -49,6 +49,8 @@ def email_context(session: Session, enrollment: Enrollment) -> dict:
         "draft_cost": drafting.draft_cost(session, draft.id) if draft else 0.0,
         "is_follow_up": drafting.is_follow_up(session, enrollment), "email_history": history,
         "mode": drafting.draft_mode(session, enrollment),
+        "reply_in_thread": drafting.draft_mode(session, enrollment) == "follow_up"
+                           and drafting.thread_original_id(session, enrollment) is not None,
         # After a reply the conversation continues in Outlook: Claude only writes first emails and follow-ups.
         "in_conversation": stage.system_role in pipeline.CONVERSATION_ROLES, "stage": stage,
         "has_api_key": bool(drafting.api_key()),
@@ -124,6 +126,41 @@ async def open_in_outlook(message_id: int, request: Request, session: SessionDep
     session.commit()
     return _section(request, session, enrollment, {"toast": (
         "Opened in Outlook. Check it and press Send there, and leave classic Outlook open until it's sent — Coldout will notice.", "success")})
+
+
+async def open_follow_up_as_reply(request: Request, session: Session, draft: Message,
+                                  subject: str | None, body: str | None) -> tuple[str, str]:
+    """Open a follow-up as a reply to your latest email in classic Outlook. Returns (toast message, kind)."""
+    _apply_edits(draft, subject, body)
+    enrollment = _enrollment(session, draft.enrollment_id)
+    contact = session.get(Contact, enrollment.contact_id)
+    if not contact.email:
+        session.commit()
+        return "This contact has no email address.", "error"
+    original = drafting.thread_original_id(session, enrollment)
+    try:
+        threaded = await run_in_threadpool(request.app.state.compose_reply, original, contact.email,
+                                           draft.subject, draft.body)
+    except OutlookUnavailable as e:
+        session.commit()
+        return f"{e} Use “Copy text” instead.", "error"
+    draft.status = "approved"
+    session.add(draft)
+    session.commit()
+    if threaded:
+        return ("Opened as a reply to your last email in Outlook. Check it and press Send there, and leave classic "
+                "Outlook open until it's sent.", "success")
+    return ("Couldn't find your last email to them in Sent Items, so it opened as a new email. Check it and press "
+            "Send there.", "success")
+
+
+@router.post("/messages/{message_id}/outlook-reply")
+async def open_reply_in_outlook(message_id: int, request: Request, session: SessionDep,
+                                subject: Annotated[str | None, Form()] = None,
+                                body: Annotated[str | None, Form()] = None):
+    draft = _draft(session, message_id)
+    message, kind = await open_follow_up_as_reply(request, session, draft, subject, body)
+    return _section(request, session, _enrollment(session, draft.enrollment_id), {"toast": (message, kind)})
 
 
 @router.post("/messages/{message_id}/opened")

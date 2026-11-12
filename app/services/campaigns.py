@@ -72,7 +72,7 @@ ROLE_DEFAULTS = {
 }
 
 CAMPAIGN_TEXT_FIELDS = ("name", "about_me", "the_ask", "why_them", "tone", "language", "model", "example_emails",
-                        "booking_link")
+                        "booking_link", "follow_up_example")
 
 
 class ValidationError(Exception):
@@ -94,6 +94,7 @@ class CampaignForm:
     model: str = MODEL_CHOICES[0][0]
     example_emails: str = ""
     example_fidelity: str = "4"
+    follow_up_example: str = ""
     booking_link: str = ""
     errors: dict[str, str] = field(default_factory=dict)
 
@@ -116,6 +117,8 @@ class CampaignForm:
             errors["name"] = "Keep the name under 120 characters."
         if len(clean["example_emails"]) > 8000:
             errors["example_emails"] = "Keep the examples under 8,000 characters (about three emails)."
+        if len(clean["follow_up_example"]) > 4000:
+            errors["follow_up_example"] = "Keep the follow-up example under 4,000 characters."
         if clean["booking_link"] and (not clean["booking_link"].startswith(("https://", "http://"))
                                       or len(clean["booking_link"]) > 300 or " " in clean["booking_link"]):
             errors["booking_link"] = "Paste the full link, starting with https://"
