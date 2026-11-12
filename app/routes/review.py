@@ -45,7 +45,9 @@ def _card_context(session: Session, campaign: Campaign, after: int = 0) -> dict:
         ctx.update(enrollment=enrollment, contact=contact, name=display_name(contact),
                    company=session.get(Company, contact.company_id) if contact.company_id else None,
                    stage=session.get(Stage, enrollment.stage_id),
-                   draft_cost=drafting.draft_cost(session, draft.id))
+                   draft_cost=drafting.draft_cost(session, draft.id),
+                   reply_in_thread=drafting.draft_mode(session, enrollment) == "follow_up"
+                                   and drafting.thread_original_id(session, enrollment) is not None)
     return ctx
 
 
@@ -84,6 +86,19 @@ def review_opened(campaign_id: int, message_id: int, request: Request, session: 
     session.commit()
     return _card(request, session, campaign, message_id, {
         "toast": ("Opened in Outlook. Send it there; Coldout notices once it's sent.", "success")})
+
+
+@router.post("/campaigns/{campaign_id}/review/{message_id}/outlook-reply")
+async def review_outlook_reply(campaign_id: int, message_id: int, request: Request, session: SessionDep,
+                               subject: Annotated[str | None, Form()] = None,
+                               body: Annotated[str | None, Form()] = None):
+    """Follow-up in the review queue: open it as a reply in classic Outlook, then show the next draft."""
+    from app.routes.drafts import open_follow_up_as_reply
+    campaign = _campaign(session, campaign_id)
+    draft = _draft(session, campaign_id, message_id)
+    message, kind = await open_follow_up_as_reply(request, session, draft, subject, body)
+    after = message_id if kind == "success" else message_id - 1  # on failure, stay on this draft
+    return _card(request, session, campaign, after, {"toast": (message, kind)})
 
 
 @router.post("/campaigns/{campaign_id}/review/{message_id}/discard")

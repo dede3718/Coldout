@@ -79,6 +79,7 @@ class Campaign(Timestamped, table=True):
     model: str = DEFAULT_MODEL
     example_emails: str = ""  # 1-3 emails whose style the drafts should follow (part of the cached brief)
     example_fidelity: int = 4  # 1 = use the example word for word (fill [brackets]) ... 5 = rewrite freely
+    follow_up_example: str = ""  # a follow-up email to copy or imitate (same 1-5 fidelity)
     booking_link: str = ""    # Bookings / Calendly page offered in replies once someone agrees
     custom_fields: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     archived_at: Optional[datetime] = None

@@ -16,7 +16,7 @@ from app.routes import campaigns, contacts, drafts, imports, inbox, review, sync
 from app.services import mail_sync
 from app.services.drafting import ClaudeWriter
 from app.services.reply_sorting import JevSorter
-from app.services.outlook import OutlookComSource, open_compose_window
+from app.services.outlook import OutlookComSource, open_compose_window, open_reply_window
 from app.web import render, templates, update_pending
 
 
@@ -28,7 +28,7 @@ def _hostname(host_header: str) -> str:
 
 
 def create_app(engine: Engine | None = None, migrate: bool = True, background: bool | None = None,
-               mail_source_factory=OutlookComSource, draft_writer=None, compose=None,
+               mail_source_factory=OutlookComSource, draft_writer=None, compose=None, compose_reply=None,
                reply_sorter=None) -> FastAPI:
     background = migrate if background is None else background  # tests: no background threads
 
@@ -48,6 +48,7 @@ def create_app(engine: Engine | None = None, migrate: bool = True, background: b
     app.state.mail_source_factory = mail_source_factory
     app.state.draft_writer = draft_writer or ClaudeWriter()  # tests pass a fake: no API calls, no cost
     app.state.compose = compose or open_compose_window       # opens an Outlook compose window
+    app.state.compose_reply = compose_reply or open_reply_window  # opens a follow-up as a reply in Outlook
     app.state.reply_sorter = reply_sorter or JevSorter()     # tests pass a fake; does nothing without a key
     app.state.run_jobs_inline = not background               # tests: bulk drafting runs without threads
     templates.env.globals["needs_you_count"] = lambda: inbox.needs_you_count(app.state.engine)

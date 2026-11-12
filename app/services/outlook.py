@@ -341,30 +341,80 @@ def insert_above_signature(existing_html: str, body_html: str) -> str:
     return existing_html[:match.end()] + body_html + existing_html[match.end():]
 
 
-def open_compose_window(to: str, subject: str, body: str) -> None:
-    """Open a new, filled-in email in classic Outlook for Dany to review and send. Never sends."""
+def _outlook_app():
+    """Classic Outlook, with its main window (minimized) so it sends from its Outbox and stays open."""
+    import win32com.client
+    app = win32com.client.Dispatch("Outlook.Application")
+    if app.Explorers.Count == 0:
+        # Outlook running without its main window (started by Coldout) doesn't send what's in its
+        # Outbox and quits when the email window closes. A minimized main window makes it behave
+        # like Outlook opened by hand: it sends right away and stays open.
+        explorer = app.GetNamespace("MAPI").GetDefaultFolder(OL_FOLDER_INBOX).GetExplorer()
+        explorer.Display()
+        explorer.WindowState = 1  # olMinimized
+    return app
+
+
+def find_sent(namespace, message_id: str):
+    """Your sent email with this Internet Message-ID, or None. DASL equality on a string is locale-independent."""
+    query = '@SQL="%s" = \'%s\'' % (PR_INTERNET_MESSAGE_ID, message_id.replace("'", "''"))
+    for store in namespace.Stores:
+        try:
+            folder = store.GetDefaultFolder(OL_FOLDER_SENT_MAIL)
+        except Exception:
+            continue
+        found = folder.Items.Restrict(query)
+        if found.Count:
+            return found.Item(1)
+    return None
+
+
+def reply_in_outlook(app, original_message_id: str | None, to: str, subject: str, body: str) -> bool:
+    """Open a reply to your earlier email (same conversation), addressed only to the contact, with the text
+    above the quoted thread. Falls back to a new email if the original can't be found. Returns True if threaded.
+    Never sends."""
+    original = find_sent(app.GetNamespace("MAPI"), original_message_id) if original_message_id else None
+    if original is not None:
+        mail = original.Reply()  # replying to your own sent email addresses yourself: replace the recipients
+        while mail.Recipients.Count:
+            mail.Recipients.Remove(1)
+    else:
+        mail = app.CreateItem(0)  # 0 = olMailItem
+        mail.Subject = subject
+    mail.To = to
+    mail.Display(False)  # shows the window; Outlook adds the signature and, for a reply, the quoted thread
+    mail.HTMLBody = insert_above_signature(mail.HTMLBody, text_to_html(body))
+    return original is not None
+
+
+def _with_outlook(action):
     try:
         import pythoncom
-        import win32com.client
+        import win32com.client  # noqa: F401
     except ImportError as e:  # pragma: no cover
         raise OutlookUnavailable("The Outlook connector (pywin32) isn't installed.") from e
     pythoncom.CoInitialize()
     try:
         try:
-            app = win32com.client.Dispatch("Outlook.Application")
-            if app.Explorers.Count == 0:
-                # Outlook running without its main window (started by Coldout) doesn't send what's in its
-                # Outbox and quits when the email window closes. A minimized main window makes it behave
-                # like Outlook opened by hand: it sends right away and stays open.
-                explorer = app.GetNamespace("MAPI").GetDefaultFolder(OL_FOLDER_INBOX).GetExplorer()
-                explorer.Display()
-                explorer.WindowState = 1  # olMinimized
-            mail = app.CreateItem(0)  # 0 = olMailItem
+            app = _outlook_app()
         except Exception as e:
             raise OutlookUnavailable("Couldn't open classic Outlook.") from e
+        return action(app)
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def open_compose_window(to: str, subject: str, body: str) -> None:
+    """Open a new, filled-in email in classic Outlook for Dany to review and send. Never sends."""
+    def compose(app):
+        mail = app.CreateItem(0)  # 0 = olMailItem
         mail.To = to
         mail.Subject = subject
         mail.Display(False)  # shows the window; Outlook adds the default signature here
         mail.HTMLBody = insert_above_signature(mail.HTMLBody, text_to_html(body))
-    finally:
-        pythoncom.CoUninitialize()
+    _with_outlook(compose)
+
+
+def open_reply_window(original_message_id: str | None, to: str, subject: str, body: str) -> bool:
+    """Open the follow-up as a reply to your earlier email in classic Outlook. Returns True if threaded."""
+    return _with_outlook(lambda app: reply_in_outlook(app, original_message_id, to, subject, body))

@@ -56,6 +56,14 @@
     {% if mode == "reply" %}
     <button type="button" class="btn btn-primary" data-copy-draft
             data-copied-url="/messages/{{ draft.id }}/copied">Copy reply</button>
+    {% elif reply_in_thread %}
+    <button type="button" class="btn btn-primary" hx-post="/messages/{{ draft.id }}/outlook-reply" hx-include="#draft-form"
+            hx-target="#email-section" hx-swap="outerHTML" hx-disabled-elt="this"
+            title="Opens a reply to your last email in classic Outlook, so it stays in the same conversation">
+      <span class="when-idle">↩ Open as reply in Outlook</span><span class="when-busy">Opening Outlook…</span>
+    </button>
+    <button type="button" class="btn btn-secondary" data-copy-draft
+            data-copied-url="/messages/{{ draft.id }}/copied">Copy text</button>
     {% else %}
     <button type="button" class="btn btn-primary" data-mail-app data-to="{{ contact.email }}"
             data-used-url="/messages/{{ draft.id }}/opened">✉ Open in Outlook</button>
@@ -85,6 +93,10 @@
   {% if mode == "reply" %}
   <p class="hint">Coldout never sends anything. Copy the reply, click <strong>Reply</strong> on their email in Outlook and paste it.
     Once it's in your Sent Items, Outlook sync moves them to “Waiting on them”.</p>
+  {% elif reply_in_thread %}
+  <p class="hint">Coldout never sends anything. “Open as reply” opens a reply to your last email to them in classic
+    Outlook, so the follow-up stays in the same conversation with your first email quoted below. Check it and press
+    Send there.</p>
   {% else %}
   <p class="hint">Coldout never sends anything. “Open in Outlook” fills in a new email in your Outlook for you to
     check and send; once it's in your Sent Items, Outlook sync moves the contact along.
