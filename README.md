@@ -1,7 +1,8 @@
 # Coldout
 
-A small local CRM for cold outreach: campaigns, contacts, a kanban pipeline, AI-drafted emails
-(Claude) and reply classification (TypeSafe / Jev).
+A small local CRM for cold outreach: campaigns, contacts, a stage pipeline (tabs per stage, drag a
+contact onto a tab to move it), AI-drafted emails (Claude) and reply sorting (TypeSafe / Jev).
+For the background, design decisions and what's next, see `PROJECT_CONTEXT.md`.
 
 ## Run
 Double-click `run.bat` (or the Desktop shortcut). It opens http://127.0.0.1:8420.
