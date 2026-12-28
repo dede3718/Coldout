@@ -1,0 +1,57 @@
+"""Coldout's own window: it stops when the window closes, and links go to the default browser."""
+import pytest
+from fastapi.testclient import TestClient
+
+from app import presence
+from app.main import create_app
+from app.services import draft_jobs
+
+
+@pytest.fixture(autouse=True)
+def fresh(monkeypatch):
+    monkeypatch.setattr(presence, "_pages", 0)
+    presence.expect_page()
+
+
+def seconds_until_closed(limit=500):
+    return next((n for n in range(1, limit) if presence.closed_after_one_more_second()), None)
+
+
+def test_a_slow_browser_gets_time_to_open():
+    assert seconds_until_closed() == presence.FIRST_PAGE_SECONDS
+
+
+def test_stops_soon_after_the_last_page_closes(monkeypatch):
+    monkeypatch.setattr(presence, "_seen_page", True)
+    monkeypatch.setattr(presence, "_pages", 1)
+    assert seconds_until_closed() is None
+    monkeypatch.setattr(presence, "_pages", 0)
+    assert seconds_until_closed() == presence.CLOSED_SECONDS
+
+
+def test_waits_for_drafts_being_written(monkeypatch):
+    monkeypatch.setattr(presence, "_seen_page", True)
+    job = draft_jobs._jobs[1] = draft_jobs.DraftJob(1, [1])
+    assert seconds_until_closed() is None
+    job.finished = True
+    assert seconds_until_closed() == presence.CLOSED_SECONDS
+
+
+def test_opening_a_window_again_restarts_the_wait(client, monkeypatch):
+    monkeypatch.setattr(presence, "_seen_page", True)
+    monkeypatch.setattr(presence, "_idle", presence.CLOSED_SECONDS - 1)
+    client.get("/healthz")
+    assert presence._idle == presence.CLOSED_SECONDS - 1
+    client.get("/healthz?opening=1")
+    assert seconds_until_closed() == presence.FIRST_PAGE_SECONDS
+
+
+def test_only_web_links_are_opened(engine):
+    opened = []
+    with TestClient(create_app(engine, migrate=False, open_link=opened.append)) as client:
+        assert client.post("/open-link", data={"url": "https://example.com/a"}).status_code == 204
+        for bad in ("file:///C:/Windows/notepad.exe", "javascript:alert(1)", "C:\\x.exe"):
+            assert client.post("/open-link", data={"url": bad}).status_code == 400
+        blocked = client.post("/open-link", data={"url": "https://example.com"}, headers={"origin": "https://evil.example"})
+        assert blocked.status_code == 403
+    assert opened == ["https://example.com/a"]

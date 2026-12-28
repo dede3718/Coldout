@@ -45,14 +45,15 @@ rem COLDOUT_SHORTCUT_DIR lets a test put the shortcut somewhere else than the De
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$dir = if ($env:COLDOUT_SHORTCUT_DIR) { $env:COLDOUT_SHORTCUT_DIR } else { [Environment]::GetFolderPath('Desktop') };" ^
   "$s = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $dir 'Coldout.lnk'));" ^
-  "$s.TargetPath = (Join-Path '%~dp0' 'run.bat'); $s.WorkingDirectory = '%~dp0';" ^
-  "$s.IconLocation = (Join-Path '%~dp0' 'coldout.ico') + ',0'; $s.WindowStyle = 7; $s.Save()"
+  "$s.TargetPath = (python -c 'import sys; print(sys.base_prefix)') + '\pythonw.exe';" ^
+  "$s.Arguments = [char]34 + (Join-Path '%~dp0' 'Coldout.pyw') + [char]34; $s.WorkingDirectory = '%~dp0';" ^
+  "$s.IconLocation = (Join-Path '%~dp0' 'coldout.ico') + ',0'; $s.WindowStyle = 1; $s.Save()"
 if errorlevel 1 (
     echo  Couldn't create the shortcut. You can start Coldout by double-clicking run.bat instead.
 )
 
 echo.
 echo  Done. Start Coldout with the "Coldout" shortcut on your Desktop (or run.bat).
-echo  It opens in your browser. Then go to Settings to add your API keys.
+echo  It opens in its own window. Then go to Settings to add your API keys.
 echo.
 pause

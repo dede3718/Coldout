@@ -17,6 +17,19 @@
     try { localStorage.setItem("coldout-theme", next); } catch (_) { /* storage unavailable */ }
   });
 
+  // ---- Own window (Coldout.pyw) ----------------------------------------------------------
+  // Held open while this page is open; when the last one closes, Coldout stops.
+  new EventSource("/presence");
+  // The window belongs to Edge: send links to websites to the default browser, where you're signed in.
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest('a[target="_blank"]');
+    if (!link || !matchMedia("(display-mode: standalone)").matches) return;
+    e.preventDefault();
+    fetch("/open-link", { method: "POST", body: new URLSearchParams({ url: link.href }) })
+      .then((r) => { if (!r.ok) throw new Error(); })
+      .catch(() => toast("Couldn't open that link.", "error"));
+  });
+
   // ---- Toasts ---------------------------------------------------------------------------
   // action (optional): {label, url} — e.g. "Undo", POSTed via htmx; the response brings its own events.
   function toast(message, kind = "success", action = null) {

@@ -1,15 +1,16 @@
 """Coldout — FastAPI application factory."""
 import os
+import webbrowser
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, Request
-from fastapi.responses import PlainTextResponse
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.engine import Engine
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import config
+from app import config, presence
 from app.config import BASE_DIR, DB_URL
 from app.db import make_engine, run_migrations
 from app.routes import campaigns, contacts, drafts, imports, inbox, review, sync
@@ -29,7 +30,7 @@ def _hostname(host_header: str) -> str:
 
 def create_app(engine: Engine | None = None, migrate: bool = True, background: bool | None = None,
                mail_source_factory=OutlookComSource, draft_writer=None, compose=None, compose_reply=None,
-               reply_sorter=None) -> FastAPI:
+               reply_sorter=None, open_link=webbrowser.open) -> FastAPI:
     background = migrate if background is None else background  # tests: no background threads
 
     @asynccontextmanager
@@ -62,9 +63,24 @@ def create_app(engine: Engine | None = None, migrate: bool = True, background: b
     app.include_router(review.router)
 
     @app.get("/healthz")
-    def healthz():
-        """Lets the launcher (run.py) tell whether a running Coldout is outdated and replace it."""
+    def healthz(opening: bool = False):
+        """Lets the launchers (run.py, Coldout.pyw) tell whether a running Coldout is outdated and replace it."""
+        if opening:
+            presence.expect_page()
         return {"app": "coldout", "pid": os.getpid(), "update_pending": update_pending(force=True)}
+
+    @app.get("/presence")
+    async def page_is_open():
+        """Held open by every page, so Coldout knows when its window is closed (see app/presence.py)."""
+        return StreamingResponse(presence.hold(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-store"})
+
+    @app.post("/open-link", status_code=204)
+    def open_in_default_browser(url: str = Form()):
+        """Links to websites clicked in Coldout's own window open in the browser you normally use."""
+        if urlparse(url).scheme not in ("http", "https"):
+            raise StarletteHTTPException(400, "Only web addresses can be opened")
+        open_link(url)
 
     @app.middleware("http")
     async def same_origin_only(request: Request, call_next):
