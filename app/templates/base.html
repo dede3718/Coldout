@@ -17,54 +17,50 @@
     })();
   </script>
   <link rel="icon" type="image/svg+xml" href="{{ static_url('logo.svg') }}">
+  <link rel="preload" href="/static/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ static_url('app.css') }}">
   <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" defer></script>
   <script src="{{ static_url('app.js') }}" defer></script>
 </head>
+{% set mail = sync_settings() %}
 <body>
   <div class="shell">
-    <aside class="sidebar">
-      <a class="brand" href="/campaigns">
-        <img class="brand-mark" src="{{ static_url('logo.svg') }}" alt="" width="30" height="30"><span class="brand-name">Coldout</span>
-      </a>
-      <nav class="nav">
-        <a href="/campaigns" class="nav-link {% if nav == 'campaigns' %}active{% endif %}">
-          {{ icon('campaigns') }}<span>Campaigns</span>
-        </a>
-        {% set needing = needs_you_count() if needs_you_count is defined else 0 %}
-        <a href="/inbox" class="nav-link {% if nav == 'inbox' %}active{% endif %}">
-          {{ icon('inbox') }}<span>Needs you</span>
-          <span class="nav-count" id="needs-you-count" {% if not needing %}hidden{% endif %}>{{ needing }}</span>
-        </a>
-        <a href="/sync" class="nav-link {% if nav == 'sync' %}active{% endif %}">
-          {{ icon('restore') }}<span>Outlook sync</span>
-          {% if sync_settings().enabled %}<span class="sync-dot" title="Connected"></span>{% endif %}
-        </a>
-        <a href="/settings" class="nav-link {% if nav == 'settings' %}active{% endif %}">
-          {{ icon('settings') }}<span>Settings</span>
-        </a>
+    <aside class="rail">
+      <a class="brand" href="/campaigns">{{ icon('snow', 26) }}<span>Coldout</span></a>
+      {% block rail %}
+      {% if campaign %}
+      <nav class="index" aria-label="All campaigns" data-glide>
+        <a class="go" href="/campaigns">{{ icon('arrow-left') }}<span class="go-text">All campaigns</span></a>
       </nav>
-      <div class="sidebar-foot">
-        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle dark mode">
-          <span class="when-light">{{ icon('moon', 16) }} Dark mode</span>
-          <span class="when-dark">{{ icon('sun', 16) }} Light mode</span>
-        </button>
-      </div>
+      <p class="rail-title">{{ campaign.name }}</p>
+      {% with here = tab == 'contacts' %}
+      {% if tab == 'contacts' %}{% include "contacts/_stage_tabs.html" %}
+      {% else %}{% with stages = rail(campaign).stages, counts = rail(campaign).counts, total = rail(campaign).total %}{% include "contacts/_stage_tabs.html" %}{% endwith %}{% endif %}
+      {% endwith %}
+      <div class="rail-gap"></div>
+      <nav class="index" aria-label="Campaign and app settings" data-glide>
+        <a class="go" href="/campaigns/{{ campaign.id }}/settings" {% if tab == 'settings' %}aria-current="page"{% endif %}>{{ icon('mail') }}<span class="go-text" data-text="Brief and emails">Brief and emails</span></a>
+        {{ settings_link(mail, nav) }}
+      </nav>
+      {% else %}
+      <nav class="index" aria-label="Main" data-glide>
+        <a class="go" href="/campaigns" {% if nav == 'campaigns' %}aria-current="page"{% endif %}>{{ icon('campaigns') }}<span class="go-text" data-text="Campaigns">Campaigns</span></a>
+        {{ settings_link(mail, nav) }}
+      </nav>
+      {% endif %}
+      {% endblock %}
     </aside>
-    <main class="main">
+    <main class="main" id="main">
       {% if update_pending() %}
-      <div class="update-banner" role="status">
-        <strong>Coldout has been updated.</strong> Close Coldout and open it again from the Desktop
-        shortcut to use the new version. Your data is safe either way.
+      <div class="notice" role="status">
+        <p><strong>Coldout has been updated.</strong> Close it and open it again to use the new version.</p>
       </div>
       {% endif %}
-      {% set waiting = sync_settings().outbox_waiting if sync_settings().enabled else 0 %}
-      {% if waiting %}
-      <div class="update-banner outbox-banner" role="alert">
-        <strong>{{ waiting }} email{{ "s are" if waiting != 1 else " is" }} stuck in classic Outlook's Outbox</strong> — not sent yet.
-        Open <strong>Outlook (classic)</strong> from the Start menu and leave it open for a minute; it sends them.
-        Or delete them from its Outbox if you no longer want them sent.
+      {% if mail.enabled and mail.outbox_waiting %}
+      <div class="notice" role="alert">
+        <p><strong>{{ mail.outbox_waiting }} email{{ "s are" if mail.outbox_waiting != 1 else " is" }} stuck in classic Outlook's Outbox</strong> and not sent yet.
+          Open Outlook (classic) and leave it open for a minute; it sends them.</p>
       </div>
       {% endif %}
       {% block content %}{% endblock %}
@@ -87,9 +83,13 @@
       <p class="confirm-text"></p>
       <div class="confirm-actions">
         <button type="button" class="btn btn-ghost confirm-cancel">Cancel</button>
-        <button type="button" class="btn btn-danger confirm-ok">Confirm</button>
+        <button type="button" class="btn btn-primary confirm-ok">Confirm</button>
       </div>
     </div>
   </dialog>
 </body>
 </html>
+{% macro settings_link(mail, nav) -%}
+<a class="go" href="/settings" {% if nav == 'settings' %}aria-current="page"{% endif %}>{{ icon('settings') }}<span class="go-text" data-text="Settings">Settings</span>
+  {%- if mail.enabled and mail.last_error %}<span class="go-count is-yours" role="img" aria-label="Email account needs attention" title="Your email account needs attention">!</span>{% endif %}</a>
+{%- endmacro %}

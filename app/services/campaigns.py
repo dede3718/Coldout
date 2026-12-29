@@ -12,7 +12,7 @@ from app.services import email_texts
 # differs between templates. Stages without a role are the user's own and only move by hand.
 ROLE_LABELS = {
     "new": "New contacts land here",
-    "contacted": "Set when Outlook sync sees your first email",
+    "contacted": "Set when your first email to them is sent",
     "follow_up": "People move here when a follow-up is due",
     "replied": "A new reply you still need to look at",
     "your_turn": "They asked something: your turn to answer",
@@ -412,3 +412,26 @@ def delete_template(session: Session, template_id: int) -> None:
     if template is not None:
         session.delete(template)
         session.commit()
+
+
+# ---- What the pages show about a campaign's stages --------------------------------------------------------
+
+# Stages where the next move is yours: their count stands out.
+YOUR_MOVE = {"follow_up", "replied", "your_turn", "agreed"}
+
+
+def rail(session: Session, campaign_id: int) -> dict:
+    counts = stage_counts(session, campaign_id)
+    return {"stages": get_stages(session, campaign_id), "counts": counts, "total": sum(counts.values())}
+
+
+def progress(stages: list[Stage], counts: dict[int, int]) -> list[tuple[str, int]]:
+    """Where the people of a campaign are, in four steps, for the bar on the campaign list."""
+    def group(stage: Stage) -> int:
+        if stage.kind != "open" or stage.system_role in ("meeting_done", "won", "lost"):
+            return 3
+        return {"new": 0, "contacted": 1, "follow_up": 1}.get(stage.system_role, 2)
+    totals = [0, 0, 0, 0]
+    for stage in stages:
+        totals[group(stage)] += counts.get(stage.id, 0)
+    return list(zip(("to contact", "contacted", "in conversation", "done"), totals))

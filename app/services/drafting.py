@@ -553,6 +553,18 @@ def current_draft(session: Session, enrollment: Enrollment) -> Message | None:
     return next((d for d in drafts if draft_fits(session, enrollment, d)), None)
 
 
+def personal_spans(session: Session, enrollment: Enrollment, draft: Message) -> list[list[int]]:
+    """The words of this draft that were written only for this person (see email_texts.personal_spans)."""
+    mode, texts = draft_mode(session, enrollment), email_texts.read(session.get(Campaign, enrollment.campaign_id))
+    if mode == "first":
+        template = texts.first
+    elif mode == "follow_up" and enrollment.follow_up_count < len(texts.follow_ups):
+        template = email_texts.split_subject(texts.follow_ups[enrollment.follow_up_count])[1]
+    else:
+        return []  # an answer in a conversation is written from scratch
+    return email_texts.personal_spans(template, (draft.body or "").replace("\r\n", "\n")) if template else []
+
+
 def _log_call(session: Session, campaign: Campaign, result: DraftResult, purpose: str,
               enrollment_id: int | None = None, message_id: int | None = None) -> AiCall:
     call = AiCall(campaign_id=campaign.id, enrollment_id=enrollment_id, message_id=message_id, purpose=purpose,

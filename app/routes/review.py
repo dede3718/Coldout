@@ -32,20 +32,26 @@ def _draft(session: Session, campaign_id: int, message_id: int) -> Message:
     return message
 
 
+def _names(session: Session, queue: list[Message]) -> list[tuple[int, str]]:
+    """The waiting drafts and who they're for, for the list on the left."""
+    people = [session.get(Contact, session.get(Enrollment, m.enrollment_id).contact_id) for m in queue]
+    return [(m.id, display_name(contact)) for m, contact in zip(queue, people)]
+
+
 def _card_context(session: Session, campaign: Campaign, after: int = 0) -> dict:
     """The next draft after `after` (Skip moves forward; when you reach the end, skipped ones remain)."""
     queue = draft_jobs.drafts_to_review(session, campaign.id)
     later = [m for m in queue if m.id > after]
     draft = later[0] if later else None
     ctx = {"campaign": campaign, "draft": draft, "remaining": len(queue), "skipped": len(queue) - len(later),
-           "position": queue.index(draft) + 1 if draft else 0, "job": draft_jobs.current(campaign.id)}
+           "position": queue.index(draft) + 1 if draft else 0, "job": draft_jobs.current(campaign.id), "queue": _names(session, queue)}
     if draft is not None:
         enrollment = session.get(Enrollment, draft.enrollment_id)
         contact = session.get(Contact, enrollment.contact_id)
         ctx.update(enrollment=enrollment, contact=contact, name=display_name(contact),
                    company=session.get(Company, contact.company_id) if contact.company_id else None,
                    stage=session.get(Stage, enrollment.stage_id),
-                   draft_cost=drafting.draft_cost(session, draft.id),
+                   marks=drafting.personal_spans(session, enrollment, draft),
                    reply_in_thread=drafting.draft_mode(session, enrollment) == "follow_up"
                                    and drafting.thread_original_id(session, enrollment) is not None)
     return ctx
@@ -59,7 +65,7 @@ def _card(request: Request, session: Session, campaign: Campaign, after: int = 0
 @router.get("/campaigns/{campaign_id}/review")
 def review_page(campaign_id: int, request: Request, session: SessionDep):
     campaign = _campaign(session, campaign_id)
-    return render(request, "review/page.html", {**_card_context(session, campaign), "nav": "campaigns"})
+    return render(request, "review/page.html", {**_card_context(session, campaign), "nav": "campaigns", "whole_page": True})
 
 
 @router.get("/campaigns/{campaign_id}/review/card")

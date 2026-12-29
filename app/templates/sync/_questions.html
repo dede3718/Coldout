@@ -1,0 +1,13 @@
+{# An email with someone who is in several campaigns: only you know which one it was about. #}
+{% for m in questions %}
+<div class="notice">
+  <p>{{ m.name }} {{ "wrote" if m.event.direction == 'in' else "got an email from you" }}: “{{ m.event.subject or "(no subject)" }}”.
+    <strong>Which campaign is it about?</strong></p>
+  <div class="actions">
+    {% for e, c in m.options %}
+    <button type="button" class="btn" hx-post="/sync/review/{{ m.event.id }}" hx-vals='{"enrollment_id": "{{ e.id }}"}' hx-swap="none">{{ c.name }}</button>
+    {% endfor %}
+    <button type="button" class="btn btn-ghost" hx-post="/sync/review/{{ m.event.id }}" hx-vals='{"enrollment_id": "none"}' hx-swap="none">Neither</button>
+  </div>
+</div>
+{% endfor %}

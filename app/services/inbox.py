@@ -1,7 +1,8 @@
-"""The "Needs you" page: replies waiting for your decision, with Jev's suggestion and why it didn't act."""
+"""What waits for your decision in a campaign: replies (with Jev's suggestion and why it didn't act), people
+you were referred to, and emails that could belong to several campaigns."""
 from dataclasses import dataclass
 
-from sqlmodel import Session, func, select
+from sqlmodel import Session, select
 
 from app.models import Campaign, Contact, Enrollment, Judgment, MailEvent, Message, Stage
 from app.services import reply_sorting
@@ -67,21 +68,21 @@ class DecisionItem:
     other_stages: list[Stage]    # everything else, for the "Other stage" menu
 
 
-def _waiting_rows(session: Session):
+def _waiting_rows(session: Session, campaign_id: int):
     return session.exec(
         select(Enrollment, Contact, Campaign, Stage)
         .join(Contact, Contact.id == Enrollment.contact_id)
         .join(Campaign, Campaign.id == Enrollment.campaign_id)
         .join(Stage, Stage.id == Enrollment.stage_id)
-        .where(Stage.system_role == "replied", Enrollment.archived_at.is_(None), Contact.archived_at.is_(None),
-               Campaign.archived_at.is_(None))
+        .where(Campaign.id == campaign_id, Stage.system_role == "replied", Enrollment.archived_at.is_(None),
+               Contact.archived_at.is_(None))
         .order_by(Enrollment.stage_entered_at)
     ).all()
 
 
-def decisions(session: Session) -> list[DecisionItem]:
+def decisions(session: Session, campaign_id: int) -> list[DecisionItem]:
     items = []
-    for enrollment, contact, campaign, _stage in _waiting_rows(session):
+    for enrollment, contact, campaign, _stage in _waiting_rows(session, campaign_id):
         reply = session.exec(
             select(Message).where(Message.enrollment_id == enrollment.id, Message.direction == "in")
             .order_by(Message.sent_at.desc(), Message.id.desc())
@@ -108,32 +109,39 @@ def decisions(session: Session) -> list[DecisionItem]:
     return items
 
 
-def needs_you_count(engine) -> int:
-    """For the sidebar badge: replies to decide + emails waiting for a campaign choice + referrals."""
-    from app.services import referrals
-    with Session(engine) as session:
-        replies = len(_waiting_rows(session))
-        reviews = session.exec(select(func.count(MailEvent.id)).where(MailEvent.status == "needs_review")).one()
-        suggested = len(referrals.pending(session))
-    return replies + reviews + suggested
-
-
 @dataclass
 class ReferralItem:
     referral: "object"
     referrer_name: str
-    campaign: Campaign
 
 
-def referral_items(session: Session) -> list[ReferralItem]:
+def referral_items(session: Session, campaign_id: int) -> list[ReferralItem]:
+    """People suggested to you in this campaign that Jev wasn't sure enough about to add by itself."""
     from app.services import referrals
     items = []
     for r in referrals.pending(session):
         enrollment = session.get(Enrollment, r.enrollment_id)
-        items.append(ReferralItem(r, display_name(session.get(Contact, enrollment.contact_id)),
-                                  session.get(Campaign, enrollment.campaign_id)))
+        if enrollment.campaign_id == campaign_id:
+            items.append(ReferralItem(r, display_name(session.get(Contact, enrollment.contact_id))))
     return items
 
 
-def review_count(session: Session) -> int:
-    return session.exec(select(func.count(MailEvent.id)).where(MailEvent.status == "needs_review")).one()
+@dataclass
+class MailQuestion:
+    """An email with someone who is in several campaigns: which one was it about?"""
+    event: MailEvent
+    name: str
+    options: list[tuple[Enrollment, Campaign]]
+
+
+def mail_questions(session: Session, campaign_id: int | None = None) -> list[MailQuestion]:
+    """All of them, or those this campaign could be the answer to."""
+    questions = []
+    for event in session.exec(select(MailEvent).where(MailEvent.status == "needs_review")
+                              .order_by(MailEvent.mail_at.desc(), MailEvent.id.desc())):
+        found = [session.get(Enrollment, i) for i in event.candidates]
+        options = [(e, session.get(Campaign, e.campaign_id)) for e in found if e is not None and e.archived_at is None]
+        if campaign_id is None or any(c.id == campaign_id for _e, c in options):
+            contact = session.get(Contact, event.contact_id)
+            questions.append(MailQuestion(event, display_name(contact) if contact else "A deleted contact", options))
+    return questions

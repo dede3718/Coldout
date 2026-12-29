@@ -1,0 +1,3 @@
+{% set n = to_draft | length %}
+<button type="button" class="btn btn-primary" id="draft-all" data-draft-ids="{{ to_draft | join(',') }}"
+        {% if not n %}hidden{% endif %} {% if oob %}hx-swap-oob="true"{% endif %}>Draft {{ n }} email{{ "s" if n != 1 }}</button>

@@ -1,36 +1,54 @@
-{% for r in rows %}{% set s = status[r.enrollment.id] %}
-<tr class="clickable" tabindex="0" hx-get="/enrollments/{{ r.enrollment.id }}/panel" hx-target="#drawer-body" hx-swap="innerHTML"
-    hx-trigger="click[!event.target.closest('.select-cell')], keyup[key=='Enter' && !event.target.closest('.select-cell')]"
-    data-drag-id="{{ r.enrollment.id }}" data-stage-id="{{ r.enrollment.stage_id }}"
-    data-ctx-enrollment="{{ r.enrollment.id }}" data-ctx-contact="{{ r.contact.id }}"
-    data-ctx-name="{{ r.name }}" data-ctx-campaign="{{ campaign.name }}">
-  <td class="select-cell"><input type="checkbox" data-select-id="{{ r.enrollment.id }}" aria-label="Select {{ r.name }}"></td>
-  <td>
-    <span class="cell-main">{{ r.name }}{% if r.enrollment.id in drafted %} <span class="draft-chip" title="A draft is waiting for review">Draft</span>{% endif %}</span>
-    <span class="cell-sub">{{ r.contact.email or "No email" }}{% if r.contact.id in referred_by %} · Referred by {{ referred_by[r.contact.id] }}{% endif %}</span>
-  </td>
-  <td>{{ r.company.name if r.company else "—" }}</td>
-  <td class="col-optional">{{ r.contact.role or "—" }}</td>
-  <td class="col-stage" {% if stage_id %}hidden{% endif %}><span class="stage-pill"><span class="dot c-{{ r.stage.color }}"></span>{{ r.stage.name }}</span></td>
-  <td class="nowrap">
-    {% if next_meetings.get(r.enrollment.id) %}
-      <span class="meeting-chip" title="Meeting in your Outlook calendar">📅 {{ next_meetings[r.enrollment.id] | localtime('%a %d %b, %H:%M') }}</span>
-    {% elif s.contacted_at %}
-      <span title="{{ s.contacted_at | localtime('%d %b %Y %H:%M') }}">✉ {{ s.contacted_at | timeago }}</span>
-      {% if s.follow_ups %}<span class="cell-sub">follow-up {{ s.follow_ups }}/{{ s.max_follow_ups }}</span>{% endif %}
-      {% if s.exhausted %}<span class="cell-sub flag-muted">No reply after follow-ups</span>{% endif %}
-    {% elif not s.quiet_days %}<span class="muted">—</span>{% endif %}
-    {% if s.quiet_days %}<span class="cell-sub flag-muted">Quiet for {{ s.quiet_days }} days</span>{% endif %}
-  </td>
-</tr>
+{% from "_macros.html" import icon %}
+{# The people of the chosen stage. In "Replied" they come with what they wrote and where they could go next. #}
+{% include "contacts/_waiting.html" %}
+{% if replies is not none and rows %}
+{% include "contacts/_replies.html" %}
+{% elif rows %}
+<table class="people" data-glide>
+  <thead>
+    <tr>
+      <th class="select-cell"><input type="checkbox" data-select-all aria-label="Select everyone shown"></th>
+      <th>Name</th><th class="col-company">Company</th><th class="col-optional">Role</th>
+      {% if not stage %}<th class="col-stage">Stage</th>{% endif %}<th class="col-last">Last contact</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for r in rows %}{% set s = status[r.enrollment.id] %}
+  <tr class="person" tabindex="0" hx-get="/enrollments/{{ r.enrollment.id }}/panel" hx-target="#drawer-body" hx-swap="innerHTML"
+      hx-trigger="click[!event.target.closest('.select-cell')], keyup[key=='Enter' && !event.target.closest('.select-cell')]"
+      data-drag-id="{{ r.enrollment.id }}" data-stage-id="{{ r.enrollment.stage_id }}"
+      data-ctx-enrollment="{{ r.enrollment.id }}" data-ctx-contact="{{ r.contact.id }}"
+      data-ctx-name="{{ r.name }}" data-ctx-campaign="{{ campaign.name }}">
+    <td class="select-cell"><input type="checkbox" data-select-id="{{ r.enrollment.id }}" aria-label="Select {{ r.name }}"></td>
+    <td><span class="cell-main">{{ r.name }}{% if r.enrollment.id in drafted %} <span class="tag" title="A draft is waiting for you to read it">Draft</span>{% endif %}</span>
+      {%- if r.contact.id in referred_by %}<span class="cell-sub">Referred by {{ referred_by[r.contact.id] }}</span>
+      {%- elif not r.contact.email %}<span class="cell-sub">No email</span>{% endif %}</td>
+    <td class="col-company"><span class="cut">{{ r.company.name if r.company else "" }}</span></td>
+    <td class="col-optional muted"><span class="cut">{{ r.contact.role or "" }}</span></td>
+    {% if not stage %}<td class="col-stage"><span class="cut">{{ r.stage.name }}</span></td>{% endif %}
+    <td class="col-last muted">
+      {% if next_meetings.get(r.enrollment.id) %}
+        <span class="meeting-chip" title="Meeting in your calendar">{{ next_meetings[r.enrollment.id] | localtime('%a %d %b, %H:%M') }}</span>
+      {% elif s.contacted_at %}
+        <span title="{{ s.contacted_at | localtime('%d %b %Y %H:%M') }}">{{ s.contacted_at | timeago }}</span>
+        {%- if s.exhausted %}<span class="cell-sub">No reply after {{ s.follow_ups }} follow-up{{ "s" if s.follow_ups != 1 }}</span>
+        {%- elif s.follow_ups %}<span class="cell-sub">Follow-up {{ s.follow_ups }} of {{ s.max_follow_ups }}</span>{% endif %}
+      {% elif not s.quiet_days %}<span>Not yet</span>{% endif %}
+      {% if s.quiet_days %}<span class="cell-sub">Quiet for {{ s.quiet_days }} days</span>{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
 {% else %}
-<tr class="empty-row"><td colspan="6">
-  {% if q %}No contacts match “{{ q }}” here.
-  {% elif stage_id %}No one in this stage yet. Drag contacts onto its tab to move them here.
-  {% else %}No contacts yet — <a href="/campaigns/{{ campaign.id }}/import">import a CSV</a> or use “Add contact”.{% endif %}
-</td></tr>
-{% endfor %}
+<div class="empty-state">
+  {% if q %}<p>No one here matches “{{ q }}”.</p>
+  {% elif replies is not none %}<h2>Every reply is sorted</h2><p>New replies that Jev can't sort alone show up here.</p>
+  {% else %}<p>No one is here yet. Drag someone onto “{{ stage.name if stage else 'a stage' }}” to move them.</p>{% endif %}
+</div>
+{% endif %}
 {% if oob %}
-<template><span class="row-count muted" id="row-count" hx-swap-oob="true">{% with total = tab_total %}{% include "contacts/_count.html" %}{% endwith %}</span>
+<template>{% include "contacts/_title.html" %}
+{% include "contacts/_draft_all.html" %}
 {% include "contacts/_sort_select.html" %}</template>
 {% endif %}

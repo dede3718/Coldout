@@ -6,17 +6,15 @@ from fastapi.responses import HTMLResponse
 from fastapi.concurrency import run_in_threadpool
 from sqlmodel import Session, select
 
-from app.config import MODEL_CHOICES
 from app.db import get_session
-from app.models import Campaign, Contact, Enrollment, Message, Stage, utcnow
-from app.services import drafting, inbox, jev, pipeline
+from app.models import Contact, Enrollment, Message, Stage, utcnow
+from app.services import drafting, inbox, jev, mail_sync, pipeline
 from app.services.drafting import DraftError
 from app.services.outlook import OutlookUnavailable
 from app.web import hx_events, redirect, render
 
 router = APIRouter()
 SessionDep = Annotated[Session, Depends(get_session)]
-MODEL_LABELS = {m: label.split(" — ")[0] for m, label in MODEL_CHOICES}
 
 
 def _enrollment(session: Session, enrollment_id: int) -> Enrollment:
@@ -35,7 +33,6 @@ def _draft(session: Session, message_id: int) -> Message:
 
 def email_context(session: Session, enrollment: Enrollment) -> dict:
     """Everything the panel's Email section needs (also used by the panel itself)."""
-    campaign = session.get(Campaign, enrollment.campaign_id)
     contact = session.get(Contact, enrollment.contact_id)
     draft = drafting.current_draft(session, enrollment)
     stage = session.get(Stage, enrollment.stage_id)
@@ -46,7 +43,7 @@ def email_context(session: Session, enrollment: Enrollment) -> dict:
     verdicts = inbox.verdicts_for(session, [m.id for m in history if m.direction == "in"])
     return {
         "enrollment": enrollment, "contact": contact, "draft": draft, "verdicts": verdicts,
-        "draft_cost": drafting.draft_cost(session, draft.id) if draft else 0.0,
+        "marks": drafting.personal_spans(session, enrollment, draft) if draft else [],
         "is_follow_up": drafting.is_follow_up(session, enrollment), "email_history": history,
         "mode": drafting.draft_mode(session, enrollment),
         "answered": drafting.already_answered(session, enrollment),
@@ -55,7 +52,6 @@ def email_context(session: Session, enrollment: Enrollment) -> dict:
         # After a reply the conversation continues in Outlook: Claude only writes first emails and follow-ups.
         "in_conversation": stage.system_role in pipeline.CONVERSATION_ROLES, "stage": stage,
         "has_api_key": bool(drafting.api_key()),
-        "model_label": MODEL_LABELS.get(drafting.campaign_model(campaign), drafting.campaign_model(campaign)),
     }
 
 
@@ -83,12 +79,10 @@ async def write_draft(enrollment_id: int, request: Request, session: SessionDep,
     writer = request.app.state.draft_writer
     try:
         # The Claude call takes a few seconds; run it off the event loop so the app stays responsive.
-        draft = await run_in_threadpool(drafting.generate_draft, session, enrollment, writer, instruction[:500])
+        await run_in_threadpool(drafting.generate_draft, session, enrollment, writer, instruction[:500])
     except DraftError as e:  # keep what was typed so a retry is one click
         return _section(request, session, enrollment, {"toast": (str(e), "error")}, instruction=instruction[:500])
-    cost = drafting.draft_cost(session, draft.id)
-    return _section(request, session, enrollment, {"toast": (
-        f"Draft written (${cost:.3f}). Review it below." if cost else "Draft ready, at no cost. Review it below.", "success")})
+    return _section(request, session, enrollment, {"toast": ("Draft ready. Read it below.", "success")})
 
 
 def _apply_edits(draft: Message, subject: str | None, body: str | None) -> None:
@@ -207,13 +201,10 @@ def discard_draft(message_id: int, request: Request, session: SessionDep):
 # ---- Settings ------------------------------------------------------------------------------------
 
 @router.get("/settings")
-def settings_page(request: Request, session: SessionDep):
-    cost, calls = drafting.total_cost(session)
-    jev_cost, jev_calls = drafting.jev_cost(session)
+def settings_page(request: Request):
     return render(request, "settings/page.html", {
         "nav": "settings", "profile": drafting.load_profile(), "masked_key": drafting.masked_key(),
-        "jev_masked_key": jev.masked_key(),
-        "total_cost": cost, "total_calls": calls, "jev_cost": jev_cost, "jev_calls": jev_calls,
+        "jev_masked_key": jev.masked_key(), "mail": mail_sync.load_settings(),
     })
 
 

@@ -8,12 +8,14 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.engine import Engine
+from sqlmodel import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import config, presence
 from app.config import BASE_DIR, DB_URL
 from app.db import make_engine, run_migrations
 from app.routes import campaigns, contacts, drafts, imports, inbox, review, sync
+from app.services import campaigns as campaign_service
 from app.services import mail_sync
 from app.services.drafting import ClaudeWriter
 from app.services.reply_sorting import JevSorter
@@ -52,7 +54,12 @@ def create_app(engine: Engine | None = None, migrate: bool = True, background: b
     app.state.compose_reply = compose_reply or open_reply_window  # opens a follow-up as a reply in Outlook
     app.state.reply_sorter = reply_sorter or JevSorter()     # tests pass a fake; does nothing without a key
     app.state.run_jobs_inline = not background               # tests: bulk drafting runs without threads
-    templates.env.globals["needs_you_count"] = lambda: inbox.needs_you_count(app.state.engine)
+
+    def rail(campaign) -> dict:
+        """The campaign's stages with their counts, for the index on the left of every campaign page."""
+        with Session(app.state.engine) as session:
+            return campaign_service.rail(session, campaign.id)
+    templates.env.globals["rail"] = rail
     app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
     app.include_router(campaigns.router)
     app.include_router(contacts.router)

@@ -6,7 +6,7 @@ from sqlmodel import Session
 
 from app.db import get_session
 from app.models import Campaign, Stage
-from app.services import drafting, email_texts
+from app.services import drafting, email_texts, inbox
 from app.services import campaigns as svc
 from app.services import pipeline
 from app.services.campaigns import CampaignForm, ValidationError
@@ -52,10 +52,12 @@ def campaign_list(request: Request, session: SessionDep, archived: bool = False)
         stages = svc.get_stages(session, c.id)
         counts = svc.stage_counts(session, c.id)
         summaries.append({"campaign": c, "stages": stages, "counts": counts,
-                          "total": sum(counts.values()),
+                          "total": sum(counts.values()), "progress": svc.progress(stages, counts),
+                          "to_sort": next(((s.id, counts.get(s.id, 0)) for s in stages if s.system_role == "replied"), None),
                           "follow_ups_due": pipeline.pipeline_status(session, c).follow_ups_due})
     return render(request, "campaigns/list.html", {
         "summaries": summaries, "archived": archived, "nav": "campaigns",
+        "questions": [] if archived else inbox.mail_questions(session),
         "archived_count": len(svc.list_campaigns(session, archived=True)),
     })
 
@@ -147,7 +149,7 @@ async def write_emails(campaign_id: int, request: Request, session: SessionDep):
                                         True, campaign.max_follow_ups)
     except drafting.DraftError as e:
         return redirect(back, str(e), "error")
-    return redirect(back, f"Written (${sum(c.cost_usd for c in calls):.3f}). Read them and change what you like."
+    return redirect(back, "Written. Read them and change what you like."
                     if calls else "Your emails are already written. Empty a box to get a new version.")
 
 
@@ -171,8 +173,7 @@ def _stage_ctx(session: Session, campaign: Campaign) -> dict:
     return {"stages": svc.get_stages(session, campaign.id),
             "counts": svc.stage_counts(session, campaign.id), "role_labels": svc.ROLE_LABELS,
             "stage_offers": svc.stages_to_add(session, campaign.id),
-            "has_samples": bool(email_texts.read(campaign).samples),
-            "ai_cost": drafting.campaign_cost(session, campaign.id)}
+            "has_samples": bool(email_texts.read(campaign).samples)}
 
 
 def _stage_editor(request: Request, session: Session, campaign: Campaign,

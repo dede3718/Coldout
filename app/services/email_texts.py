@@ -13,6 +13,7 @@ A line of dashes (---) separates texts.
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 
 from app.models import Campaign
 
@@ -151,3 +152,37 @@ def insert(text: str, gaps: list[Gap], written: dict[int, str]) -> str:
             words = words[:-1]
         text = text[:position] + words + after
     return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+# ---- Which words are only for this person --------------------------------------------------------------------
+
+_TOKEN = re.compile(r"\s+|\w+|[^\w\s]")
+
+
+def personal_spans(template: str, text: str) -> list[list[int]]:
+    """[start, end] of the words in a finished email that aren't in the campaign's own text, so the review
+    can highlight them. Positions count like JavaScript does. Empty when the email isn't based on it."""
+    plain = _BRACKET.sub("\x00", template.replace("\r\n", "\n"))
+    ours, theirs = [t for t in re.split(r"(\x00|\s+|[^\w\s])", plain) if t], _TOKEN.findall(text)
+    match = SequenceMatcher(None, ours, theirs, autojunk=False)
+    if not text.strip() or match.ratio() < 0.35:
+        return []
+    starts = [0]
+    for token in theirs:
+        starts.append(starts[-1] + len(token.encode("utf-16-le")) // 2)
+    spans: list[list[int]] = []
+    for kind, _a, _b, start, end in match.get_opcodes():
+        while start < end and theirs[start].isspace():
+            start += 1
+        while end > start and theirs[end - 1].isspace():
+            end -= 1
+        if kind != "equal" and end > start:
+            if spans and not text_between(theirs, starts, spans[-1][1], starts[start]).strip():
+                spans[-1][1] = starts[end]  # one phrase, not a row of single words
+            else:
+                spans.append([starts[start], starts[end]])
+    return spans
+
+
+def text_between(tokens: list[str], starts: list[int], left: int, right: int) -> str:
+    return "".join(t for t, s in zip(tokens, starts) if left <= s < right)

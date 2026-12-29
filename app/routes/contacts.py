@@ -6,12 +6,12 @@ from fastapi.responses import HTMLResponse
 from sqlmodel import Session, select
 
 from app.db import get_session
-from app.models import Campaign, Company, Contact, Enrollment, Stage, utcnow
+from app.models import Campaign, Company, Contact, Enrollment, Message, Stage, utcnow
 from app.routes.drafts import email_context
 from app.services.drafting import DraftError
 from app.services import campaigns as camp_svc
 from app.services import contacts as svc
-from app.services import calendar_sync, draft_jobs, drafting, pipeline, referrals
+from app.services import calendar_sync, draft_jobs, inbox, pipeline, referrals
 from app.services.campaigns import ValidationError
 from app.services.contacts import ContactForm
 from app.web import hx_events, redirect, render
@@ -53,17 +53,35 @@ def _list_ctx(session: Session, campaign: Campaign, q: str, stage: str, sort: st
     rows = svc.campaign_rows(session, campaign.id, q, stage_id, sort)
     counts = camp_svc.stage_counts(session, campaign.id)
     total = sum(counts.values())
+    stage_now = next((s for s in stages if s.id == stage_id), None)
+    role = stage_now.system_role if stage_now else None
+    drafted = {m.enrollment_id for m in draft_jobs.drafts_to_review(session, campaign.id)}
+    shown = {r.enrollment.id for r in rows}
     return {
+        "stage": stage_now, "your_move": camp_svc.YOUR_MOVE,
+        "replies": [i for i in inbox.decisions(session, campaign.id) if i.enrollment.id in shown]
+                   if role == "replied" else None,
+        "referral_items": inbox.referral_items(session, campaign.id),
+        "questions": inbox.mail_questions(session, campaign.id),
+        "to_draft": _to_draft(session, rows, drafted) if role in ("new", "follow_up") else [],
         "campaign": campaign, "stages": stages, "rows": rows, "q": q, "stage_id": stage_id,
         "sort": sort, "sorts": svc.SORTS, "counts": counts, "total": total,
         "tab_total": counts.get(stage_id, 0) if stage_id else total,
         "status": {r.enrollment.id: pipeline.card_status(r.enrollment, r.stage, campaign) for r in rows},
         "pipeline": pipeline.pipeline_status(session, campaign),
-        "drafted": {m.enrollment_id for m in draft_jobs.drafts_to_review(session, campaign.id)},
-        "draft_cost": drafting.estimate_draft_cost(session, campaign),
+        "drafted": drafted,
         "next_meetings": calendar_sync.next_meetings(session, campaign.id),
         "referred_by": referrals.referred_by(session, campaign.id),
     }
+
+
+def _to_draft(session: Session, rows: list, drafted: set[int]) -> list[int]:
+    """Who "Draft N emails" is for: people shown here with an address and no draft yet, one run's worth."""
+    opened = set(session.exec(select(Message.enrollment_id).where(
+        Message.enrollment_id.in_([r.enrollment.id for r in rows]), Message.status == "approved",
+        Message.archived_at.is_(None))))
+    return [r.enrollment.id for r in rows if r.contact.email and r.enrollment.id not in drafted | opened
+            ][:draft_jobs.MAX_PER_RUN]
 
 
 def _is_waiting_stage(stages, stage_id) -> bool:
@@ -90,9 +108,12 @@ def campaign_rows(campaign_id: int, request: Request, session: SessionDep,
 
 @router.get("/campaigns/{campaign_id}/stage-tabs")
 def campaign_stage_tabs(campaign_id: int, request: Request, session: SessionDep,
-                        q: str = "", stage: str = "", sort: str = ""):
+                        stage: str = "", here: bool = True):
+    """The stages in the rail. here=0: seen from another page of the campaign, so no stage is the current one."""
     campaign = _campaign(session, campaign_id)
-    return render(request, "contacts/_stage_tabs.html", _list_ctx(session, campaign, q, stage, sort))
+    return render(request, "contacts/_stage_tabs.html", {
+        "campaign": campaign, **camp_svc.rail(session, campaign.id), "your_move": camp_svc.YOUR_MOVE,
+        "here": here, "stage_id": int(stage) if stage.isdigit() else None})
 
 
 @router.get("/campaigns/{campaign_id}/table")

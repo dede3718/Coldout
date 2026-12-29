@@ -16,9 +16,9 @@ PORT = int(os.environ.get("COLDOUT_PORT", "8420"))
 
 DEFAULT_MODEL = "claude-sonnet-5-5"
 MODEL_CHOICES = [
-    ("claude-sonnet-5-5", "Sonnet 5.5 — balanced (~$0.015 / email)"),
-    ("claude-opus-5-5", "Opus 5.5 — best writing (~$0.03 / email)"),
-    ("claude-haiku-5-5", "Haiku 5.5 — cheapest (~$0.001 / email)"),
+    ("claude-sonnet-5-5", "Sonnet 5.5, balanced"),
+    ("claude-opus-5-5", "Opus 5.5, best writing"),
+    ("claude-haiku-5-5", "Haiku 5.5, fastest"),
 ]
 # USD per million tokens (input, output). Thinking tokens are billed as output.
 MODEL_PRICES = {
