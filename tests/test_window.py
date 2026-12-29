@@ -55,3 +55,10 @@ def test_only_web_links_are_opened(engine):
         blocked = client.post("/open-link", data={"url": "https://example.com"}, headers={"origin": "https://evil.example"})
         assert blocked.status_code == 403
     assert opened == ["https://example.com/a"]
+
+
+def test_pages_let_go_of_their_connection_when_left(client):
+    """Past pages kept theirs in the browser's memory: after 5 clicks every page took 12 s to load."""
+    page = client.get("/campaigns").text
+    assert page.index('new EventSource("/presence")') < page.index("htmx.min.js")
+    assert 'addEventListener("pagehide", () => presence.close())' in page
