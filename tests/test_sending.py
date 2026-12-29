@@ -81,7 +81,12 @@ def test_review_approve_send_through_the_pages(client, session, campaign, three)
     assert statuses(session) == ["scheduled", "scheduled"]
     mailer = Mailer()
     assert sending.send_next(session, mailer) is False, "nothing leaves during the undo time"
-    assert "Send 2 emails" in client.post(f"/campaigns/{campaign.id}/send/stop").text
+    stopped = client.post(f"/campaigns/{campaign.id}/send/stop")
+    session.expire_all()
+    assert "reviewChanged" in stopped.headers["hx-trigger"] and statuses(session) == []
+    assert [m.status for m in three] == ["draft"] * 3, "Undo makes them drafts again"
+    for m in (a, b):
+        sending.approve(session, m)
     mail_sync.save_settings({"last_sync": (utcnow() + timedelta(seconds=5)).isoformat()})
     sending.send_approved(session, campaign.id)
     drain(session, mailer, utcnow() + sending.UNDO_TIME)
@@ -119,7 +124,7 @@ def test_waits_for_a_mailbox_check_and_gives_up_after_a_while(session, campaign,
     now, mailer = ready(session, campaign, three[0]), Mailer()
     mail_sync.save_settings({"last_error": "No internet"})
     assert not sending.send_next(session, mailer, now) and statuses(session) == ["scheduled"]
-    sending.send_next(session, mailer, now + sending.CHECK_PATIENCE + timedelta(seconds=1))
+    sending.send_next(session, mailer, now + sending.FRESH + sending.CHECK_PATIENCE + timedelta(seconds=1))
     assert statuses(session) == ["approved"] and mailer.sent == []
 
 
@@ -296,3 +301,34 @@ def test_outlook_sends_with_signature_from_the_chosen_address():
         outlook.send_in_outlook(_app(_Mail(fail=True)), "ana@coop.example", "Hi", "Dear Ana", ME)
     with pytest.raises(OutlookUnavailable):
         outlook.send_in_outlook(_app(_Mail()), "ana@coop.example", "Hi", "Dear Ana", "gone@x.example")
+
+
+def test_send_all_drafts_with_one_press(client, session, campaign, three):
+    three[2].body = "Dear Cleo, [one sentence about them]"
+    session.add(three[2])
+    session.commit()
+    r = client.post(f"/campaigns/{campaign.id}/send-all")
+    assert "Undo" in r.text and "1 draft not sent" in r.headers["hx-trigger"] and "reviewChanged" in r.headers["hx-trigger"]
+    session.expire_all()
+    assert statuses(session) == ["scheduled", "scheduled"] and three[2].status == "draft"
+    mail_sync.save_settings({"last_sync": (utcnow() + timedelta(seconds=5)).isoformat(), "last_error": None})
+    mailer = Mailer()
+    drain(session, mailer, utcnow() + sending.UNDO_TIME)
+    assert [e.to for e in mailer.sent] == ["ana@coop.example", "bo@coop.example"]
+
+
+def test_send_all_without_an_account_approves_nothing(client, session, campaign, three):
+    mail_sync.save_settings({"address": ""})
+    assert "Choose the address" in client.post(f"/campaigns/{campaign.id}/send-all").headers["hx-trigger"]
+    session.expire_all()
+    assert statuses(session) == [] and three[0].status == "draft"
+
+
+def test_send_one_joins_the_emails_on_their_way(session, campaign, three):
+    first = sending.send_one(session, three[0])
+    assert sending.send_one(session, three[1]).batch == first.batch
+    assert sending.view(session, campaign.id).total == 2
+    three[2].subject = ""
+    with pytest.raises(sending.SendError):
+        sending.send_one(session, three[2])
+    assert three[2].status == "draft" and statuses(session) == ["scheduled", "scheduled"]

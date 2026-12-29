@@ -120,13 +120,28 @@ def send_approved(campaign_id: int, request: Request, session: SessionDep):
     return _bar(request, session, campaign)
 
 
+@router.post("/campaigns/{campaign_id}/send-all")
+def send_all(campaign_id: int, request: Request, session: SessionDep):
+    """Every draft goes out, read or not, after the usual minute to undo."""
+    campaign = _campaign(session, campaign_id)
+    try:
+        count, left_out = sending.send_all(session, campaign_id)
+    except sending.SendError as e:
+        return _bar(request, session, campaign, {"toast": (str(e), "error")})
+    events = {"reviewChanged": True}
+    if left_out or not count:
+        events["toast"] = ((f"{left_out} draft{'s' if left_out != 1 else ''} not sent: no email address, no text, or a "
+                            "[bracket] left in it.") if left_out else "There are no drafts to send.", "error")
+    return _bar(request, session, campaign, events)
+
+
 @router.post("/campaigns/{campaign_id}/send/stop")
 def stop_sending(campaign_id: int, request: Request, session: SessionDep):
     campaign = _campaign(session, campaign_id)
     count = sending.stop(session, campaign_id)
-    toast = ((f"Stopped. {count} email{'s' if count != 1 else ''} not sent.", "success") if count
+    toast = ((f"Not sent. {count} email{'s are drafts' if count != 1 else ' is a draft'} again.", "success") if count
              else ("Too late: they were already on their way.", "error"))
-    return _bar(request, session, campaign, {"toast": toast})
+    return _bar(request, session, campaign, {"toast": toast, "reviewChanged": True})
 
 
 @router.post("/campaigns/{campaign_id}/outgoing/{outgoing_id}/{answer}")
