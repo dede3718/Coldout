@@ -268,10 +268,16 @@ def draft_job_status(campaign_id: int, request: Request, session: SessionDep):
 
 @router.post("/undo/{token}")
 def undo_action(token: str, session: SessionDep):
-    restored = pipeline.apply_undo(session, token)
-    if not restored:
+    result = pipeline.apply_undo(session, token)
+    if result is None:
         return HTMLResponse("", headers=hx_events(toast=("Too late to undo that.", "error")))
-    return HTMLResponse("", headers=hx_events(toast=("Undone.", "success"), contactsChanged=True))
+    if not result.restored:
+        return HTMLResponse("", headers=hx_events(
+            toast=("Not undone: something changed since, for example a newer move or reply.", "error"),
+            contactsChanged=True))
+    message = "Undone." + (f" {result.changed_since} changed since and stayed where they are."
+                           if result.changed_since else "")
+    return HTMLResponse("", headers=hx_events(toast=(message, "success"), contactsChanged=True))
 
 
 # ---- Manual add ---------------------------------------------------------------------------

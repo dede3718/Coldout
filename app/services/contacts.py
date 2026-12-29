@@ -124,7 +124,7 @@ def upsert_company(session: Session, name: str, website: str = "", sector: str =
 
 def find_existing_contact(session: Session, email: str, first: str, last: str,
                           company: str) -> Contact | None:
-    """Same email = same person. Without email, same full name at the same company."""
+    """Same email = same person. If one of them has no email: same full name at the same company."""
     if email:
         found = session.exec(select(Contact).where(Contact.email == email.lower())).first()
         if found:
@@ -134,16 +134,30 @@ def find_existing_contact(session: Session, email: str, first: str, last: str,
         for contact, comp in session.exec(
             select(Contact, Company).join(Company, Company.id == Contact.company_id)
         ):
-            if name_key(contact.first_name, contact.last_name, comp.name) == key:
+            if (not (email and contact.email)  # two different emails = two people
+                    and name_key(contact.first_name, contact.last_name, comp.name) == key):
                 return contact
     return None
 
 
 def email_taken(session: Session, email: str, exclude_id: int | None = None) -> Contact | None:
+    """The active contact using this email. A deleted contact doesn't count: see _free_email."""
     if not email:
         return None
-    found = session.exec(select(Contact).where(Contact.email == email)).first()
+    found = session.exec(select(Contact).where(Contact.email == email, Contact.archived_at.is_(None))).first()
     return found if found and found.id != exclude_id else None
+
+
+def _free_email(session: Session, email: str, for_contact: Contact) -> None:
+    """Emails are unique in the database, deleted contacts included: a deleted contact gives theirs up to
+    whoever needs it now. It stays visible under their extra info in case they are restored."""
+    holder = session.exec(select(Contact).where(Contact.email == email, Contact.archived_at.is_not(None))).first()
+    if holder is None or holder.id == for_contact.id:
+        return
+    holder.extra = {**(holder.extra or {}), "Email before deletion": email}
+    holder.email = None
+    session.add(holder)
+    session.flush()  # must reach the database before the other contact takes the address
 
 
 def apply_to_contact(session: Session, contact: Contact, clean: dict, mode: str = "overwrite",
@@ -172,7 +186,10 @@ def apply_to_contact(session: Session, contact: Contact, clean: dict, mode: str 
         contact.company_id = company.id
     contact.first_name = take(contact.first_name, clean.get("first_name", "")) or ""
     contact.last_name = take(contact.last_name, clean.get("last_name", "")) or ""
-    contact.email = take(contact.email, clean.get("email", "")) or None
+    email = take(contact.email, clean.get("email", "")) or None
+    if email and email != contact.email:
+        _free_email(session, email, contact)
+    contact.email = email
     contact.role = take(contact.role, clean.get("role", "")) or None
     contact.linkedin = take(contact.linkedin, clean.get("linkedin", "")) or None
     contact.notes = take(contact.notes, clean.get("notes", "")) or ""

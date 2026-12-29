@@ -116,6 +116,13 @@
   document.addEventListener("input", markDirty);
   document.addEventListener("change", markDirty);
   document.addEventListener("submit", (e) => { delete e.target.dataset.dirty; });
+  // A save that didn't reach Coldout, or that it couldn't handle: the form still holds unsaved changes.
+  document.body.addEventListener("htmx:afterRequest", (e) => {
+    const form = e.detail.elt;
+    if (e.detail.successful || !form.matches?.("form[data-warn-unsaved]")) return;
+    form.dataset.dirty = "1";
+    [...form.elements].forEach((field) => { field._edited = true; });
+  });
   const confirmDiscard = () => askConfirm({ dataset: {
     confirm: "You have unsaved changes. Leave without saving?", confirmOk: "Leave without saving",
   } });
@@ -181,8 +188,47 @@
   document.body.addEventListener("htmx:confirm", async (e) => {
     if (e.detail.target !== drawerBody || e.detail.verb !== "get" || !isDirty(drawer)) return;
     e.preventDefault();
-    if (await confirmDiscard()) e.detail.issueRequest(true);
+    if (!(await confirmDiscard())) return;
+    drawerBody.querySelectorAll("[name]").forEach((field) => { field._edited = false; });
+    e.detail.issueRequest(true);
   });
+  // The panel is redrawn as a whole (stage change, save, refresh). Carry over what you typed and haven't
+  // saved, so it is never lost: fields you edited are filled in again in the new version of the same form.
+  const markEdited = (e) => { e.target._edited = true; };
+  drawerBody.addEventListener("input", markEdited);
+  drawerBody.addEventListener("change", markEdited);
+  document.body.addEventListener("htmx:beforeRequest", (e) => {  // being saved now: only later typing counts
+    const form = e.detail.elt;
+    if (form.matches?.("form[data-warn-unsaved]")) [...form.elements].forEach((field) => { field._edited = false; });
+  });
+  const shownContact = () => drawerBody.querySelector("[data-contact-id]")?.dataset.contactId;
+  const panelForms = () => [...drawerBody.querySelectorAll("form[hx-post]")];
+  function takeEdits() {
+    return { contact: shownContact(), fields: panelForms().flatMap((form) => [...form.elements]
+      .filter((field) => field._edited && field.name)
+      .map((field) => ({ form: form.getAttribute("hx-post"), name: field.name, value: field.value }))) };
+  }
+  function putEditsBack(edits) {
+    if (!edits || edits.contact !== shownContact()) return;
+    for (const { form, name, value } of edits.fields) {
+      const field = panelForms().find((f) => f.getAttribute("hx-post") === form)?.elements[name];
+      if (!field || field.value === value) continue;
+      field.value = value;
+      const folded = field.closest("details");
+      if (folded) folded.open = true;
+      field.dispatchEvent(new Event("change", { bubbles: true }));  // marks it unsaved; a draft saves at once
+    }
+  }
+  let carriedEdits = null;
+  document.body.addEventListener("htmx:beforeSwap", (e) => {
+    if (e.detail.target === drawerBody && e.detail.shouldSwap) carriedEdits = takeEdits();
+  });
+  document.body.addEventListener("htmx:afterSettle", (e) => {
+    if (e.detail.target !== drawerBody) return;
+    putEditsBack(carriedEdits);
+    carriedEdits = null;
+  });
+  const typingInPanel = () => drawerBody.contains(document.activeElement) && document.activeElement._edited;
   // Server says a contact was removed/deleted: close the panel only if it shows that contact.
   document.body.addEventListener("closeDrawer", (e) => {
     const contact = e.detail?.contact;
@@ -407,14 +453,17 @@
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(async () => {  // after closeDrawer had its chance to run
       const panel = drawerBody.querySelector("[data-refresh-url]");
-      if (!drawerOpen() || !panel || isDirty(drawer)) return;
+      if (!drawerOpen() || !panel || isDirty(drawer) || typingInPanel()) return;
       const url = panel.dataset.refreshUrl;
       const res = await fetch(url, { headers: { "HX-Request": "true" } });
       const current = drawerBody.querySelector("[data-refresh-url]");
-      if (!res.ok || !drawerOpen() || isDirty(drawer) || current?.dataset.refreshUrl !== url) return;
+      const html = await res.text();
+      if (!res.ok || !drawerOpen() || isDirty(drawer) || typingInPanel() || current?.dataset.refreshUrl !== url) return;
       const scroll = drawerBody.querySelector(".drawer-scroll")?.scrollTop || 0;
-      drawerBody.innerHTML = await res.text();
+      const edits = takeEdits();
+      drawerBody.innerHTML = html;
       htmx.process(drawerBody);
+      putEditsBack(edits);
       const scroller = drawerBody.querySelector(".drawer-scroll");
       if (scroller) scroller.scrollTop = scroll;
     }, 120);

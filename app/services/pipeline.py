@@ -20,10 +20,16 @@ SOURCE_LABELS = {"manual": "by you", "rule": "automatically (follow-up rule)", "
                  "ai": "by Jev", "sync": "by Outlook sync"}
 
 
-def _snapshot(e: Enrollment) -> dict:
-    return {"enrollment_id": e.id, "stage_id": e.stage_id, "stage_entered_at": e.stage_entered_at,
+def _state(e: Enrollment) -> dict:
+    """What an action changes about a contact in a campaign, and so what Undo restores."""
+    return {"stage_id": e.stage_id, "stage_entered_at": e.stage_entered_at,
             "last_contacted_at": e.last_contacted_at, "follow_up_count": e.follow_up_count,
-            "archived_at": e.archived_at, "change_ids": []}
+            "archived_at": e.archived_at}
+
+
+def _snapshot(e: Enrollment) -> dict:
+    """The state before an action. "after" is filled in once it's done: Undo only applies if that still holds."""
+    return {**_state(e), "enrollment_id": e.id, "change_ids": [], "after": None}
 
 
 # Stages reached only after the contact replied: the conversation continues in Outlook from here.
@@ -70,33 +76,46 @@ def move_enrollments(session: Session, enrollments: list[Enrollment], stage_id: 
     session.flush()
     for snap, change in zip(snapshots, changes):
         snap["change_ids"] = [change.id]
+    for snap, e in zip(snapshots, moved):
+        snap["after"] = _state(e)
     session.commit()
     return moved, (undo.register("move", snapshots) if snapshots else None)
 
 
 def remove_enrollments(session: Session, enrollments: list[Enrollment]) -> str | None:
-    snapshots = [_snapshot(e) for e in enrollments if e.archived_at is None]
+    snapshots = []
     now = utcnow()
     for e in enrollments:
         if e.archived_at is None:
+            snap = _snapshot(e)
             e.archived_at = now
             session.add(e)
+            snapshots.append({**snap, "after": _state(e)})
     session.commit()
     return undo.register("remove", snapshots) if snapshots else None
 
 
-def apply_undo(session: Session, token: str) -> int:
-    """Restore everything an action changed. Returns how many enrollments were restored (0 = expired)."""
+@dataclass
+class UndoResult:
+    restored: int = 0
+    changed_since: int = 0  # something newer happened to them (a reply, another move): left alone
+
+
+def apply_undo(session: Session, token: str) -> UndoResult | None:
+    """Restore what an action changed. None = the token expired, was used, or isn't a pipeline action."""
     entry = undo.pop(token)
     if entry is None:
-        return 0
+        return None
     kind, snapshots = entry
     if kind not in ("move", "remove"):  # e.g. a contact-delete token sent here: not ours to undo
-        return 0
+        return None
+    result = UndoResult()
     for snap in snapshots:
         e = session.get(Enrollment, snap["enrollment_id"])
-        if e is None:
+        if e is None or _state(e) != snap["after"]:
+            result.changed_since += 1
             continue
+        result.restored += 1
         old_stage = session.get(Stage, snap["stage_id"])
         keys = ["last_contacted_at", "follow_up_count", "archived_at"]
         if old_stage is not None and old_stage.archived_at is None:  # never back onto a deleted stage
@@ -109,7 +128,7 @@ def apply_undo(session: Session, token: str) -> int:
             if change is not None:
                 session.delete(change)
     session.commit()
-    return len(snapshots)
+    return result
 
 
 # ---- Follow-up rule ------------------------------------------------------------------------

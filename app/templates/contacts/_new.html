@@ -10,7 +10,7 @@
   </header>
   <div class="drawer-scroll">
     <form class="form compact drawer-section" hx-post="/campaigns/{{ campaign.id }}/contacts" hx-target="#drawer-body"
-          data-warn-unsaved data-enter-nav>
+          data-warn-unsaved{% if form.errors or duplicate %} data-dirty="1"{% endif %} data-enter-nav>
       {% if duplicate %}
       <div class="callout callout-info" role="alert">
         <div>

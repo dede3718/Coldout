@@ -1,7 +1,7 @@
 """Meetings with contacts from the Outlook calendar -> pipeline stages (plain code, no AI).
 
 - A meeting with a contact appears          -> "Interview/Call scheduled"
-- The meeting has ended                     -> "Call done" (sales) or the good outcome ("Interview done")
+- Their last planned meeting has ended      -> "Call done" (sales) or the good outcome ("Interview done")
 - The meeting is cancelled or removed       -> back to "Scheduling"
 - The meeting is moved to another time      -> the new time is shown, nothing else changes
 """
@@ -57,8 +57,14 @@ def _move(session: Session, enrollment: Enrollment, role: str, source: str, now:
     return target
 
 
+def _move_to_done(session: Session, enrollment: Enrollment, now: datetime) -> None:
+    if _move(session, enrollment, "meeting_done", "rule", now) is None:
+        _move(session, enrollment, "won", "rule", now)
+
+
 def _undo_scheduled(session: Session, row: Meeting, status: str, now: datetime) -> None:
-    """Cancelled or removed: back to Scheduling, unless another meeting with them is still planned."""
+    """Cancelled or removed: back to Scheduling, unless another meeting with them is still planned, or an
+    earlier one took place while they were waiting for this one (then they're done)."""
     row.status = status
     session.add(row)
     enrollment = session.get(Enrollment, row.enrollment_id) if row.enrollment_id else None
@@ -68,7 +74,12 @@ def _undo_scheduled(session: Session, row: Meeting, status: str, now: datetime) 
     other = session.exec(select(Meeting).where(Meeting.enrollment_id == enrollment.id, Meeting.id != row.id,
                                                Meeting.status == "scheduled")).first()
     if stage.system_role == "meeting" and other is None:
-        if _move(session, enrollment, "agreed", "sync", now) is None:
+        took_place = session.exec(select(Meeting).where(
+            Meeting.enrollment_id == enrollment.id, Meeting.status == "done",
+            Meeting.end_at >= enrollment.stage_entered_at)).first()
+        if took_place is not None:
+            _move_to_done(session, enrollment, now)
+        elif _move(session, enrollment, "agreed", "sync", now) is None:
             _move(session, enrollment, "replied", "sync", now)
 
 
@@ -121,7 +132,8 @@ def sync_meetings(session: Session, meetings, since: datetime, until: datetime,
 
 
 def apply_meetings_done(session: Session, now: datetime | None = None) -> int:
-    """Meetings that have ended: "Call done" if the campaign has it, otherwise the good outcome."""
+    """Meetings that have ended: "Call done" if the campaign has it, otherwise the good outcome.
+    Someone with another meeting still planned stays in "scheduled"."""
     now = now or utcnow()
     count = 0
     for row in session.exec(select(Meeting).where(Meeting.status == "scheduled", Meeting.end_at <= now)).all():
@@ -131,9 +143,10 @@ def apply_meetings_done(session: Session, now: datetime | None = None) -> int:
         enrollment = session.get(Enrollment, row.enrollment_id) if row.enrollment_id else None
         if enrollment is not None and enrollment.archived_at is None:
             stage = session.get(Stage, enrollment.stage_id)
-            if stage.system_role == "meeting":
-                if _move(session, enrollment, "meeting_done", "rule", now) is None:
-                    _move(session, enrollment, "won", "rule", now)
+            planned = session.exec(select(Meeting).where(
+                Meeting.enrollment_id == enrollment.id, Meeting.status == "scheduled", Meeting.end_at > now)).first()
+            if stage.system_role == "meeting" and planned is None:
+                _move_to_done(session, enrollment, now)
     if count:
         session.commit()
     return count

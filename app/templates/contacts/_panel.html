@@ -73,7 +73,7 @@
     <section class="drawer-section">
       <h3 class="section-title">Details</h3>
       <form class="form compact" hx-post="/enrollments/{{ enrollment.id }}/contact" hx-target="#drawer-body"
-            data-warn-unsaved data-enter-nav>
+            data-warn-unsaved{% if form.errors %} data-dirty="1"{% endif %} data-enter-nav>
         {% include "contacts/_form_fields.html" %}
         <div class="form-actions">
           <button class="btn btn-primary" type="submit">Save changes</button>

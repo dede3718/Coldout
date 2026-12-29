@@ -57,11 +57,11 @@ def test_undo_move_restores_everything_and_drops_history(session, campaign):
     before = (e.stage_id, e.stage_entered_at, e.last_contacted_at, e.follow_up_count)
     history_before = len(session.exec(select(StageChange)).all())
     _, token = pipeline.move_enrollments(session, [e], stage(session, campaign, "contacted").id)
-    assert pipeline.apply_undo(session, token) == 1
+    assert pipeline.apply_undo(session, token).restored == 1
     session.refresh(e)
     assert (e.stage_id, e.stage_entered_at, e.last_contacted_at, e.follow_up_count) == before
     assert len(session.exec(select(StageChange)).all()) == history_before
-    assert pipeline.apply_undo(session, token) == 0  # a token works once
+    assert pipeline.apply_undo(session, token) is None  # a token works once
 
 
 def test_undo_remove_restores_membership_and_stage(session, campaign):

@@ -49,6 +49,7 @@ def email_context(session: Session, enrollment: Enrollment) -> dict:
         "draft_cost": drafting.draft_cost(session, draft.id) if draft else 0.0,
         "is_follow_up": drafting.is_follow_up(session, enrollment), "email_history": history,
         "mode": drafting.draft_mode(session, enrollment),
+        "answered": drafting.already_answered(session, enrollment),
         "reply_in_thread": drafting.draft_mode(session, enrollment) == "follow_up"
                            and drafting.thread_original_id(session, enrollment) is not None,
         # After a reply the conversation continues in Outlook: Claude only writes first emails and follow-ups.
@@ -76,6 +77,7 @@ async def write_draft(enrollment_id: int, request: Request, session: SessionDep,
     if drafting.draft_mode(session, enrollment) is None:
         stage = session.get(Stage, enrollment.stage_id)
         why = ("They declined, so there's nothing to draft." if stage.system_role == "lost" else
+               "You already answered their last email." if drafting.already_answered(session, enrollment) else
                "Their reply text wasn't read, so Claude can't answer it. Reply from their email in Outlook.")
         return _section(request, session, enrollment, {"toast": (why, "error")})
     writer = request.app.state.draft_writer

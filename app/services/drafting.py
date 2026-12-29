@@ -226,12 +226,23 @@ def _latest_reply(session: Session, enrollment: Enrollment) -> Message | None:
     ).first()
 
 
+def already_answered(session: Session, enrollment: Enrollment) -> bool:
+    """They wrote to you, and the latest email between you is yours."""
+    rows = session.exec(
+        select(Message.direction).where(Message.enrollment_id == enrollment.id,
+                                        Message.status.in_(("sent", "received")))
+        .order_by(Message.sent_at.desc(), Message.id.desc())
+    ).all()
+    return bool(rows) and rows[0] == "out" and "in" in rows
+
+
 def draft_mode(session: Session, enrollment: Enrollment) -> str | None:
-    """What Claude would write now: "first", "follow_up", "reply", or None (they declined / their reply
-    text isn't available, so the conversation continues in Outlook)."""
+    """What Claude would write now: "first", "follow_up", "reply", or None (they declined, you already
+    answered, or their reply text isn't available, so the conversation continues in Outlook)."""
     stage = session.get(Stage, enrollment.stage_id)
     if stage.system_role in CONVERSATION_ROLES:
-        if stage.system_role == "lost" or _latest_reply(session, enrollment) is None:
+        if (stage.system_role == "lost" or _latest_reply(session, enrollment) is None
+                or already_answered(session, enrollment)):
             return None
         return "reply"
     earlier = _earlier_emails(session, enrollment)
@@ -274,10 +285,23 @@ def thread_original_id(session: Session, enrollment: Enrollment) -> str | None:
     return latest.external_id.split(":", 1)[1].rsplit("|", 1)[0] if latest else None
 
 
+# "Re:" as mail programs write it: English, German (AW, WG), French ("RE :" with a space, TR).
+_REPLY_PREFIX = re.compile(r"^\s*(re|aw|tr|wg|fw|fwd)\s*:\s*", re.IGNORECASE)
+
+
+def subject_key(subject: str | None) -> str:
+    """For comparing subjects: "RE : Interview" and "Re: Interview" are the same, "Interview" isn't."""
+    subject = (subject or "").strip()
+    rest = subject
+    while _REPLY_PREFIX.match(rest):
+        rest = _REPLY_PREFIX.sub("", rest)
+    return ("re: " if rest != subject else "") + rest.casefold()
+
+
 def reply_subject(session: Session, enrollment: Enrollment) -> str:
     latest = _latest_reply(session, enrollment)
     subject = (latest.subject if latest else "").strip()
-    return subject if subject.lower().startswith(("re:", "aw:", "tr:")) else f"Re: {subject}".strip()
+    return subject if _REPLY_PREFIX.match(subject) else f"Re: {subject}".strip()
 
 
 def build_prompt(session: Session, enrollment: Enrollment, instruction: str = "") -> tuple[list[dict], str, bool]:
@@ -373,21 +397,51 @@ def campaign_model(campaign: Campaign) -> str:
     return campaign.model if campaign.model in {m for m, _ in MODEL_CHOICES} else DEFAULT_MODEL
 
 
+def draft_fits(session: Session, enrollment: Enrollment, draft: Message) -> bool:
+    """Is this unsent draft still the email to send? Once they reply, a first email or follow-up isn't; once
+    you've answered, neither is a reply. Drafts that don't fit are only hidden: moving the contact back shows
+    them again. Someone moved by hand, with no reply recorded, keeps their draft.
+    """
+    written = session.exec(select(AiCall).where(AiCall.message_id == draft.id, AiCall.purpose.in_(DRAFT_PURPOSES))
+                           .order_by(AiCall.id.desc())).first()
+    if written is None:
+        return True
+    in_conversation = session.get(Stage, enrollment.stage_id).system_role in CONVERSATION_ROLES
+    if written.purpose == "reply":
+        if not in_conversation or already_answered(session, enrollment):
+            return False
+    elif in_conversation and session.exec(select(Message.id).where(
+            Message.enrollment_id == enrollment.id, Message.direction == "in")).first() is not None:
+        return False
+    sent = session.exec(select(Message).where(Message.enrollment_id == enrollment.id, Message.direction == "out",
+                                              Message.status == "sent")).all()
+    if any(m.sent_at and m.sent_at > written.created_at for m in sent):
+        return False  # you've sent them something else since
+    # A first email is also outdated when the sync only now finds one you had already sent.
+    return written.purpose != "draft" or not any(m.updated_at > written.created_at for m in sent)
+
+
 def current_draft(session: Session, enrollment: Enrollment) -> Message | None:
-    return session.exec(
+    drafts = session.exec(
         select(Message).where(Message.enrollment_id == enrollment.id, Message.direction == "out",
                               Message.status.in_(("draft", "approved")), Message.archived_at.is_(None))
         .order_by(Message.id.desc())
-    ).first()
+    ).all()
+    return next((d for d in drafts if draft_fits(session, enrollment, d)), None)
 
 
 def generate_draft(session: Session, enrollment: Enrollment, writer, instruction: str = "") -> Message:
-    """Write (or rewrite) the draft for this contact and log the cost."""
+    """Write (or rewrite) the draft for this contact and log the cost.
+
+    A draft you already used (opened or copied) isn't overwritten: you may have sent it, and Outlook sync
+    needs its text. The rewrite becomes a new draft."""
     campaign = session.get(Campaign, enrollment.campaign_id)
     mode = draft_mode(session, enrollment) or "first"
     system, user, follow_up = build_prompt(session, enrollment, instruction)
     result = writer.write(campaign_model(campaign), system, user)
-    draft = current_draft(session, enrollment) or Message(enrollment_id=enrollment.id, direction="out")
+    draft = current_draft(session, enrollment)
+    if draft is None or draft.status == "approved":
+        draft = Message(enrollment_id=enrollment.id, direction="out")
     draft.subject, draft.body, draft.status = result.subject, result.body, "draft"
     if mode == "reply":  # keep the thread's subject exactly; you paste the text into Outlook's Reply anyway
         draft.subject = reply_subject(session, enrollment)
@@ -424,8 +478,10 @@ def total_cost(session: Session) -> tuple[float, int]:
 
 
 def estimate_draft_cost(session: Session, campaign: Campaign) -> float:
-    """Expected cost of one draft: your recent average, or a typical draft (~1,100 tokens in, ~320 out)."""
-    recent = session.exec(select(AiCall).where(AiCall.purpose.in_(DRAFT_PURPOSES))
+    """Expected cost of one draft: your recent average with this campaign's model, or a typical draft
+    (~1,100 tokens in, ~320 out)."""
+    recent = session.exec(select(AiCall).where(AiCall.purpose.in_(DRAFT_PURPOSES),
+                                               AiCall.model == campaign_model(campaign))
                           .order_by(AiCall.id.desc()).limit(20)).all()
     if recent:
         return sum(c.cost_usd for c in recent) / len(recent)

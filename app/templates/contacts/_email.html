@@ -10,8 +10,12 @@
   <p class="hint">Add an email address under Details to draft an email.</p>
   {% elif in_conversation and not draft and mode != "reply" %}
   <div class="conversation-note">
+    {% if answered %}
+    <p>You already answered their last email. When they write again, Claude can draft the next reply.</p>
+    {% else %}
     <p>{% if stage.system_role == "replied" %}They've replied, so this is a conversation now.{% else %}This contact is in “{{ stage.name }}”.{% endif %}
       Answer from their email in Outlook, so everything stays in one thread. Coldout will still record what you send.</p>
+    {% endif %}
     <a class="btn btn-secondary btn-small" href="mailto:{{ contact.email }}">✉ New email in Outlook</a>
   </div>
   {% elif not has_api_key and not draft %}

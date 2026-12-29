@@ -15,7 +15,7 @@
 {% endif %}
 
 <div class="settings-layout">
-  <form method="post" class="panel form" id="campaign-form" data-warn-unsaved
+  <form method="post" class="panel form" id="campaign-form" data-warn-unsaved{% if form.errors %} data-dirty="1"{% endif %}
         action="{{ '/campaigns/%d/settings' % campaign.id if campaign else '/campaigns' }}" novalidate>
     {% if form.errors %}<div class="form-alert" role="alert">Please fix the highlighted fields.</div>{% endif %}
 

@@ -64,13 +64,16 @@ def for_enrollment(session: Session, enrollment_id: int) -> list[Referral]:
 
 
 def add_contact(session: Session, referral: Referral) -> tuple[Contact, bool]:
-    """Create the referred person (or reuse them if already a contact) and put them in the referrer's campaign.
+    """Create the referred person (or reuse them if already a contact, even a deleted one) and put them in the
+    referrer's campaign.
     Returns (contact, newly enrolled)."""
     referrer_enrollment = session.get(Enrollment, referral.enrollment_id)
     referrer = session.get(Contact, referrer_enrollment.contact_id)
-    contact = session.exec(select(Contact).where(Contact.email == referral.email,
-                                                 Contact.archived_at.is_(None))).first()
-    if contact is None:
+    contact = session.exec(select(Contact).where(Contact.email == referral.email)).first()
+    if contact is not None:
+        contact.archived_at = None
+        session.add(contact)
+    else:
         company = session.get(Company, referrer.company_id) if referrer.company_id else None
         same_domain = (referrer.email or "").split("@")[-1] == referral.email.split("@")[-1]
         form = ContactForm.from_mapping({

@@ -257,7 +257,7 @@ def analyse(session: Session, campaign_id: int, upload: dict, mapping: list[str]
         return Analysis([], errors)
 
     # Load existing contacts once (incl. archived: emails are unique across all of them).
-    by_email, by_name = {}, {}
+    by_email, by_name = {}, {}  # by_name: everyone with that name at that company
     for contact, company in session.exec(
         select(Contact, Company).outerjoin(Company, Company.id == Contact.company_id)
     ):
@@ -265,13 +265,19 @@ def analyse(session: Session, campaign_id: int, upload: dict, mapping: list[str]
             by_email[contact.email] = contact
         key = name_key(contact.first_name, contact.last_name, company.name if company else "")
         if key:
-            by_name.setdefault(key, contact)
+            by_name.setdefault(key, []).append(contact)
     enrolled = set(session.exec(
         select(Enrollment.contact_id).where(Enrollment.campaign_id == campaign_id,
                                             Enrollment.archived_at.is_(None))
     ))
 
     planned, seen_email, seen_name = [], {}, {}
+    emails = {c.id: c.email or "" for people in by_name.values() for c in people}  # incl. those this file gives them
+
+    def same_person(key, email: str) -> Contact | None:
+        """Matched by name and company, unless both have an email and they differ (two people, one name)."""
+        return next((c for c in by_name.get(key, []) if not email or emails[c.id] in ("", email)), None)
+
     lines = upload.get("lines") or [i + 2 for i in range(len(upload["rows"]))]
     for row, line in zip(upload["rows"], lines):
         values, extra = row_values(headers, mapping, row)
@@ -291,8 +297,10 @@ def analyse(session: Session, campaign_id: int, upload: dict, mapping: list[str]
         if key:
             seen_name[key] = line
         existing = by_email.get(clean["email"]) if clean["email"] else None
-        existing = existing or (by_name.get(key) if key else None)
+        existing = existing or (same_person(key, clean["email"]) if key else None)
         if existing:
+            if key:
+                emails[existing.id] = emails.get(existing.id) or clean["email"]
             planned.append(PlannedRow(line, "existing", clean, extra, existing.id,
                                       already_enrolled=existing.id in enrolled))
         else:

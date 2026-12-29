@@ -10,6 +10,7 @@ Received (from a contact):
 - automatic replies (out of office) -> recorded, nobody moves
 Both:
 - any other stage (Replied, Accepted, ...) -> nothing moves; the email is just recorded
+- found late, after a newer email the other way -> recorded only (it can't move anyone backwards)
 - waiting in several campaigns      -> not guessed: listed on the sync page for the user to decide
 - email older than the campaign membership -> ignored
 """
@@ -21,7 +22,7 @@ from datetime import datetime, timedelta
 from sqlmodel import Session, select
 
 from app.models import AiCall, Campaign, Contact, Enrollment, Judgment, MailEvent, Message, Stage, utcnow
-from app.services import calendar_sync, jev, pipeline, referrals, reply_sorting, settings_store
+from app.services import calendar_sync, drafting, jev, pipeline, referrals, reply_sorting, settings_store
 from app.services.contacts import display_name
 from app.services.outlook import ReceivedEmail
 
@@ -123,6 +124,14 @@ def _candidates(session: Session, contact: Contact, at: datetime, direction: str
     return waiting, other, too_new
 
 
+def _newer_email(session: Session, enrollment: Enrollment, direction: str, at: datetime) -> bool:
+    """Was an email in this direction recorded with a later date?"""
+    return session.exec(
+        select(Message.id).where(Message.enrollment_id == enrollment.id, Message.direction == direction,
+                                 Message.status.in_(("sent", "received")), Message.sent_at > at)
+    ).first() is not None
+
+
 def _used_draft(session: Session, enrollment: Enrollment, subject: str) -> Message | None:
     """The Coldout draft this sent email came from: one opened in Outlook / copied ("approved"),
     or an unused draft with the same subject. Its text is kept so follow-ups can refer to it."""
@@ -131,7 +140,8 @@ def _used_draft(session: Session, enrollment: Enrollment, subject: str) -> Messa
                               Message.status.in_(("draft", "approved")), Message.archived_at.is_(None))
         .order_by(Message.id.desc())
     ).all()
-    same_subject = [d for d in drafts if d.subject.strip().lower() == (subject or "").strip().lower()]
+    wanted = drafting.subject_key(subject)
+    same_subject = [d for d in drafts if drafting.subject_key(d.subject) == wanted]
     approved = [d for d in drafts if d.status == "approved"]
     return (same_subject or approved or [None])[0]
 
@@ -181,6 +191,8 @@ def apply_sent(session: Session, enrollment: Enrollment, stage: Stage, subject: 
             action = "follow-up counted" if last is not None else "contact date recorded"
         else:
             action = "recorded (same day as the last email)"
+    elif stage.system_role in ("replied", "your_turn") and _newer_email(session, enrollment, "in", at):
+        action = "older than their last reply — recorded only"
     elif stage.system_role in ("replied", "your_turn"):
         target = pipeline.role_stage(session, enrollment.campaign_id, "their_turn")
         if target is not None:
@@ -241,7 +253,9 @@ def apply_reply(session: Session, enrollment: Enrollment, stage: Stage, subject:
     """Apply one received reply. Waiting contacts move to Replied, or, when Jev is sure about an English
     reply, straight to the right stage. Others just get it recorded."""
     verdict = None
-    if stage.system_role in WAITING_FOR_REPLY:
+    if stage.system_role == "their_turn" and _newer_email(session, enrollment, "out", at):
+        outcome, action = "recorded", "older than your last answer — recorded only"
+    elif stage.system_role in WAITING_FOR_REPLY:
         replied = pipeline.role_stage(session, enrollment.campaign_id, "replied")
         if sorter is not None and body:
             verdict, error = _ask_jev(session, enrollment, subject, body, sorter)
