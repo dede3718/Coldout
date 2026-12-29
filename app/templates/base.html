@@ -7,6 +7,14 @@
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     try { const t = localStorage.getItem("coldout-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+    // Held open while this page is on screen; when the last one closes, Coldout stops (app/presence.py).
+    // Here and not in app.js, so it doesn't wait for the scripts from the internet below.
+    // Closed on leaving: the browser keeps past pages in memory for "Back", and allows only 6 connections.
+    (() => {
+      let presence = new EventSource("/presence");
+      addEventListener("pagehide", () => presence.close());
+      addEventListener("pageshow", (e) => { if (e.persisted) presence = new EventSource("/presence"); });
+    })();
   </script>
   <link rel="icon" type="image/svg+xml" href="{{ static_url('logo.svg') }}">
   <link rel="stylesheet" href="{{ static_url('app.css') }}">

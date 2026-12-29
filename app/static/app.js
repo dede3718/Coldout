@@ -18,8 +18,6 @@
   });
 
   // ---- Own window (Coldout.pyw) ----------------------------------------------------------
-  // Held open while this page is open; when the last one closes, Coldout stops.
-  new EventSource("/presence");
   // The window belongs to Edge: send links to websites to the default browser, where you're signed in.
   document.addEventListener("click", (e) => {
     const link = e.target.closest('a[target="_blank"]');
