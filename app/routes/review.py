@@ -45,7 +45,7 @@ def _card_context(session: Session, campaign: Campaign, after: int = 0) -> dict:
     queue = draft_jobs.drafts_to_review(session, campaign.id)
     later = [m for m in queue if m.id > after]
     draft = later[0] if later else None
-    ctx = {"can_send": sending.can_send(), "campaign": campaign, "draft": draft, "remaining": len(queue), "skipped": len(queue) - len(later),
+    ctx = {"can_send": sending.can_send(campaign), "campaign": campaign, "draft": draft, "remaining": len(queue), "skipped": len(queue) - len(later),
            "position": queue.index(draft) + 1 if draft else 0, "job": draft_jobs.current(campaign.id), "queue": _names(session, queue)}
     if draft is not None:
         enrollment = session.get(Enrollment, draft.enrollment_id)
@@ -54,7 +54,7 @@ def _card_context(session: Session, campaign: Campaign, after: int = 0) -> dict:
                    company=session.get(Company, contact.company_id) if contact.company_id else None,
                    stage=session.get(Stage, enrollment.stage_id),
                    marks=drafting.personal_spans(session, enrollment, draft),
-                   reply_in_thread=drafting.draft_mode(session, enrollment) == "follow_up" and mailbox.can_open_replies()
+                   reply_in_thread=drafting.draft_mode(session, enrollment) == "follow_up" and mailbox.can_open_replies(campaign)
                                    and drafting.thread_original_id(session, enrollment) is not None)
     return ctx
 
@@ -99,7 +99,7 @@ def review_send(campaign_id: int, message_id: int, request: Request, session: Se
 
 def _bar(request: Request, session: Session, campaign: Campaign, events: dict | None = None):
     return render(request, "review/_sending.html", {
-        "campaign": campaign, "outgoing": sending.view(session, campaign.id), "sender": mailbox.current()["address"],
+        "campaign": campaign, "outgoing": sending.view(session, campaign.id), "sender": mailbox.for_campaign(campaign)["address"],
         "on_review": "/review" in request.headers.get("hx-current-url", ""),
         "to_review": len(draft_jobs.drafts_to_review(session, campaign.id)),
     }, headers=hx_events(**(events or {})))
@@ -174,7 +174,7 @@ def review_opened(campaign_id: int, message_id: int, request: Request, session: 
     session.add(draft)
     session.commit()
     return _card(request, session, campaign, message_id, {
-        "toast": (f"Opened in {mailbox.current()['app']}. Send it there; Coldout notices once it's sent.", "success")})
+        "toast": (f"Opened in {mailbox.for_campaign(campaign)['app']}. Send it there; Coldout notices once it's sent.", "success")})
 
 
 @router.post("/campaigns/{campaign_id}/review/{message_id}/outlook-reply")

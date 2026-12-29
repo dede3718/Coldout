@@ -66,6 +66,7 @@ class Account:
         self._lock = threading.RLock()
         self._pending: dict[str, dict] = {}   # sign-ins started but not finished: state -> verifier, redirect, time
         self._access = {"token": None, "until": 0.0}
+        self._signed_in: dict[str, "Account"] = {}
 
     def http(self) -> httpx.Client:
         """Tests replace this with a fake."""
@@ -84,6 +85,18 @@ class Account:
 
     def granted(self, tokens: dict) -> set[str]:
         return set(tokens.get("scope", "").split())
+
+    def of(self, address: str) -> "Account":
+        """The sign-in of one address: several can be signed in at the same time, each with its own file."""
+        address = address.strip().lower()
+        with self._lock:
+            if address not in self._signed_in:
+                one = type(self)()
+                name = hashlib.sha256(address.encode()).hexdigest()[:16]
+                one.file_name = self.file_name.replace(".bin", f"_{name}.bin")
+                one.http = lambda: self.http()
+                self._signed_in[address] = one
+            return self._signed_in[address]
 
     # ---- The saved sign-in -----------------------------------------------------------------------
 
@@ -165,9 +178,10 @@ class Account:
             raise ServiceUnavailable(f"Couldn't reach {self.name}. Check your internet connection.") from e
         except (KeyError, ValueError) as e:
             raise ServiceUnavailable(f"{self.name}'s answer was incomplete. Try signing in again.") from e
-        with self._lock:
-            self._save_refresh_token(refresh_token)
-            self._keep_access(tokens)
+        one = self.of(address)
+        with one._lock:
+            one._save_refresh_token(refresh_token)
+            one._keep_access(tokens)
         return address, self.calendar_scope in granted
 
     # ---- Signed-in requests --------------------------------------------------------------------------

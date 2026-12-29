@@ -7,7 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlmodel import Session, select
 
 from app.db import get_session
-from app.models import Contact, Enrollment, Message, Stage, utcnow
+from app.models import Campaign, Contact, Enrollment, Message, Stage, utcnow
 from app.services import drafting, inbox, jev, mail_sync, mailbox, pipeline, sending
 from app.services.drafting import DraftError
 from app.services.outlook import MailUnavailable
@@ -38,20 +38,21 @@ def email_context(session: Session, enrollment: Enrollment) -> dict:
     contact = session.get(Contact, enrollment.contact_id)
     draft = drafting.current_draft(session, enrollment)
     stage = session.get(Stage, enrollment.stage_id)
+    campaign = session.get(Campaign, enrollment.campaign_id)
     history = session.exec(
         select(Message).where(Message.enrollment_id == enrollment.id, Message.status.in_(("sent", "received")))
         .order_by(Message.sent_at.desc(), Message.id.desc())
     ).all()
     verdicts = inbox.verdicts_for(session, [m.id for m in history if m.direction == "in"])
     return {
-        "enrollment": enrollment, "contact": contact, "draft": draft, "verdicts": verdicts,
+        "enrollment": enrollment, "contact": contact, "campaign": campaign, "draft": draft, "verdicts": verdicts,
         "outgoing": sending.entry(session, draft.id) if draft else None,
-        "can_send": sending.can_send(),
+        "can_send": sending.can_send(campaign),
         "marks": drafting.personal_spans(session, enrollment, draft) if draft else [],
         "is_follow_up": drafting.is_follow_up(session, enrollment), "email_history": history,
         "mode": drafting.draft_mode(session, enrollment),
         "answered": drafting.already_answered(session, enrollment),
-        "reply_in_thread": drafting.draft_mode(session, enrollment) == "follow_up" and mailbox.can_open_replies()
+        "reply_in_thread": drafting.draft_mode(session, enrollment) == "follow_up" and mailbox.can_open_replies(campaign)
                            and drafting.thread_original_id(session, enrollment) is not None,
         # After a reply the conversation continues in Outlook: Claude only writes first emails and follow-ups.
         "in_conversation": stage.system_role in pipeline.CONVERSATION_ROLES, "stage": stage,
@@ -137,9 +138,14 @@ def save_draft(message_id: int, session: SessionDep, subject: Annotated[str | No
     return HTMLResponse(f"Saved {utcnow().astimezone().strftime('%H:%M')}")
 
 
-def _keep_open() -> str:
+def _box(session: Session, enrollment: Enrollment) -> dict:
+    """The mailbox this contact's campaign works from."""
+    return mailbox.for_campaign(session.get(Campaign, enrollment.campaign_id))
+
+
+def _keep_open(box: dict) -> str:
     """Classic Outlook only sends while it's open."""
-    return "" if mailbox.current()["provider"] != "outlook" else " Leave classic Outlook open until it's sent."
+    return "" if box["provider"] != "outlook" else " Leave classic Outlook open until it's sent."
 
 
 @router.post("/messages/{message_id}/outlook")
@@ -153,7 +159,8 @@ async def open_in_outlook(message_id: int, request: Request, session: SessionDep
         session.commit()
         return _section(request, session, enrollment, {"toast": ("This contact has no email address.", "error")})
     try:
-        await run_in_threadpool(request.app.state.compose, contact.email, draft.subject, draft.body)
+        await run_in_threadpool(request.app.state.compose, contact.email, draft.subject, draft.body,
+                                _box(session, enrollment)["address"])
     except MailUnavailable as e:
         session.commit()
         return _section(request, session, enrollment, {"toast": (f"{e} Use “Copy” instead and paste into your email.", "error")})
@@ -161,7 +168,7 @@ async def open_in_outlook(message_id: int, request: Request, session: SessionDep
     session.add(draft)
     session.commit()
     return _section(request, session, enrollment, {"toast": (
-        f"Opened in {mailbox.current()['app']}. Check it and press Send there.{_keep_open()} Coldout will notice.", "success")})
+        f"Opened in {_box(session, enrollment)['app']}. Check it and press Send there.{_keep_open(_box(session, enrollment))} Coldout will notice.", "success")})
 
 
 async def open_follow_up_as_reply(request: Request, session: Session, draft: Message,
@@ -176,7 +183,7 @@ async def open_follow_up_as_reply(request: Request, session: Session, draft: Mes
     original = drafting.thread_original_id(session, enrollment)
     try:
         threaded = await run_in_threadpool(request.app.state.compose_reply, original, contact.email,
-                                           draft.subject, draft.body)
+                                           draft.subject, draft.body, _box(session, enrollment)["address"])
     except MailUnavailable as e:
         session.commit()
         return f"{e} Use “Copy text” instead.", "error"
@@ -184,8 +191,8 @@ async def open_follow_up_as_reply(request: Request, session: Session, draft: Mes
     session.add(draft)
     session.commit()
     if threaded:
-        return (f"Opened as a reply to your last email in {mailbox.current()['app']}. Check it and press Send "
-                f"there.{_keep_open()}", "success")
+        return (f"Opened as a reply to your last email in {_box(session, enrollment)['app']}. Check it and press Send "
+                f"there.{_keep_open(_box(session, enrollment))}", "success")
     return ("Couldn't find your last email to them in Sent Items, so it opened as a new email. Check it and press "
             "Send there.", "success")
 
@@ -208,8 +215,9 @@ def mark_opened(message_id: int, request: Request, session: SessionDep,
     draft.status = "approved"
     session.add(draft)
     session.commit()
-    return _section(request, session, _enrollment(session, draft.enrollment_id), {"toast": (
-        f"Opened in {mailbox.current()['app']}. Check it and press Send there. Coldout will notice once it's sent.", "success")})
+    enrollment = _enrollment(session, draft.enrollment_id)
+    return _section(request, session, enrollment, {"toast": (
+        f"Opened in {_box(session, enrollment)['app']}. Check it and press Send there. Coldout will notice once it's sent.", "success")})
 
 
 @router.post("/messages/{message_id}/copied")
@@ -222,7 +230,7 @@ def mark_copied(message_id: int, request: Request, session: SessionDep,
     session.add(draft)
     session.commit()
     enrollment = _enrollment(session, draft.enrollment_id)
-    message = (f"Copied. In {mailbox.current()['app']}, click Reply on their email and paste it (Ctrl+V)."
+    message = (f"Copied. In {_box(session, enrollment)['app']}, click Reply on their email and paste it (Ctrl+V)."
                if drafting.draft_mode(session, enrollment) == "reply"
                else "Copied. Paste it into your email. Coldout will notice once it's sent.")
     return _section(request, session, enrollment, {"toast": (message, "success")})
@@ -241,10 +249,11 @@ def discard_draft(message_id: int, request: Request, session: SessionDep):
 
 @router.get("/settings")
 def settings_page(request: Request, choose: bool = False):
-    mail = mail_sync.load_settings()
+    mail, accounts = mail_sync.load_settings(), mail_sync.connected()
     return render(request, "settings/page.html", {
         "nav": "settings", "profile": drafting.load_profile(), "masked_key": drafting.masked_key(),
-        "jev_masked_key": jev.masked_key(), "mail": mail, "choosing": choose or not mail["enabled"],
+        "jev_masked_key": jev.masked_key(), "mail": mail, "accounts": accounts, "app_names": mailbox.APP_NAMES,
+        "choosing": choose or not accounts,
         "outlook_found": getattr(request.app.state, "outlook_found", []),
         "sign_ins": [{"provider": p, "name": a.name, "ready": a.configured()} for p, a in mailbox.SIGN_INS.items()],
     })

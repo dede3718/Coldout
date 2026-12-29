@@ -63,13 +63,15 @@ def _untouched(session: Session, enrollment: Enrollment) -> bool:
 def run(session: Session, now: datetime | None = None) -> int:
     """Write and schedule every follow-up that is due. Returns how many."""
     now = now or utcnow()
-    settings = mail_sync.load_settings()
-    checked = datetime.fromisoformat(settings["last_sync"]) if settings["last_sync"] else None
-    if (not sending.can_send() or settings["needs_sign_in"] or settings["last_error"] or checked is None
-            or checked < now - RECENT or (sending.stopped_at and now < sending.stopped_at + REST)):
+    if sending.stopped_at and now < sending.stopped_at + REST:
         return 0
     count = 0
     for campaign in session.exec(select(Campaign).where(Campaign.auto_follow_up, Campaign.archived_at.is_(None))).all():
+        settings = mail_sync.campaign_settings(campaign)
+        checked = datetime.fromisoformat(settings["last_sync"]) if settings["last_sync"] else None
+        if (not sending.can_send(campaign) or settings["needs_sign_in"] or settings["last_error"] or checked is None
+                or checked < now - RECENT):
+            continue
         for enrollment in due(session, campaign, now):
             try:
                 message = drafting.generate_draft(session, enrollment, _NoClaude())

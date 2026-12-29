@@ -43,7 +43,7 @@ class FakeReply:
     def __init__(self, threaded=True, error=None):
         self.threaded, self.error, self.calls = threaded, error, []
 
-    def __call__(self, original, to, subject, body):
+    def __call__(self, original, to, subject, body, address=None):
         if self.error:
             raise self.error
         self.calls.append((original, to, subject, body))
