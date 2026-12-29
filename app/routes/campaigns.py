@@ -6,7 +6,7 @@ from sqlmodel import Session
 
 from app.db import get_session
 from app.models import Campaign, Stage
-from app.services import drafting, email_texts, inbox
+from app.services import auto_follow_ups, drafting, email_texts, inbox, sending
 from app.services import campaigns as svc
 from app.services import pipeline
 from app.services.campaigns import CampaignForm, ValidationError
@@ -125,7 +125,10 @@ async def campaign_update(campaign_id: int, request: Request, session: SessionDe
     form = _form_from_request(await request.form(), CampaignForm.from_campaign(campaign))
     if (invalid := _save(request, session, campaign, form)) is not None:
         return invalid
-    return redirect(f"/campaigns/{campaign_id}/settings", "Settings saved.")
+    message = "Settings saved."
+    if campaign.auto_follow_up and sending.can_send() and (n := auto_follow_ups.ready(session, campaign)):
+        message = f"Settings saved. {n} follow-up{'s go' if n != 1 else ' goes'} out in a few minutes."
+    return redirect(f"/campaigns/{campaign_id}/settings", message)
 
 
 def _save(request: Request, session: Session, campaign: Campaign, form: CampaignForm):
@@ -148,12 +151,14 @@ async def write_emails(campaign_id: int, request: Request, session: SessionDep):
     form = _form_from_request(await request.form(), CampaignForm.from_campaign(campaign))
     if (invalid := _save(request, session, campaign, form)) is not None:
         return invalid
-    back = f"/campaigns/{campaign_id}/settings"
+    back, automatic = f"/campaigns/{campaign_id}/settings", campaign.auto_follow_up
     try:
         calls = await run_in_threadpool(drafting.ensure_texts, session, campaign, request.app.state.draft_writer,
                                         True, campaign.max_follow_ups)
     except drafting.DraftError as e:
         return redirect(back, str(e), "error")
+    if automatic and not campaign.auto_follow_up:
+        return redirect(back, "Written. Read them, then switch automatic follow-ups on again.")
     return redirect(back, "Written. Read them and change what you like."
                     if calls else "Your emails are already written. Empty a box to get a new version.")
 
@@ -196,6 +201,7 @@ def _stage_ctx(session: Session, campaign: Campaign) -> dict:
             "counts": svc.stage_counts(session, campaign.id), "role_labels": svc.ROLE_LABELS,
             "stage_offers": svc.stages_to_add(session, campaign.id),
             "no_brackets": _no_brackets(campaign),
+            "can_send": sending.can_send(), "due_now": auto_follow_ups.ready(session, campaign),
             "has_samples": bool(email_texts.read(campaign).samples)}
 
 

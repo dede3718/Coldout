@@ -129,3 +129,42 @@ def test_any_email_from_them_counts_even_about_another_campaign(session, campaig
     session.commit()
     assert auto_follow_ups.run(session, now) == 1
     assert session.exec(select(Outgoing)).one().recipient == "bo@coop.example"
+
+
+# ---- The switch on the Emails page ------------------------------------------------------------------------
+
+def save(client, campaign, **data):
+    return client.post(f"/campaigns/{campaign.id}/settings", data={"name": campaign.name, **data}).text
+
+
+def test_the_switch_says_who_would_get_one_and_can_be_turned_off_again(client, session, campaign, silent):
+    campaign.auto_follow_up = False
+    session.add(campaign)
+    session.commit()
+    assert "2 contacts would get one as soon as you save" in client.get(f"/campaigns/{campaign.id}/settings").text
+    assert "2 follow-ups go out in a few minutes" in save(client, campaign, auto_follow_up=["", "1"])
+    session.refresh(campaign)
+    assert campaign.auto_follow_up
+    save(client, campaign, auto_follow_up="")
+    session.refresh(campaign)
+    assert not campaign.auto_follow_up
+
+
+def test_the_count_leaves_out_follow_ups_claude_must_write_or_that_have_no_text(session, campaign, silent):
+    assert auto_follow_ups.ready(session, campaign) == 2
+    for texts in (["Hi [first name], [one sentence on their work]"], []):
+        email_texts.store(campaign, "Hello", "Dear [first name]", texts)
+        session.add(campaign)
+        session.commit()
+        assert auto_follow_ups.ready(session, campaign) == 0 and len(auto_follow_ups.due(session, campaign)) == 2
+
+
+def test_a_follow_up_claude_just_wrote_is_not_sent_before_you_read_it(client, session, campaign, silent, writer):
+    email_texts.store(campaign, "Hello", "Dear [first name]", [])
+    campaign.the_ask = "An interview"
+    session.add(campaign)
+    session.commit()
+    html = client.post(f"/campaigns/{campaign.id}/write-emails", data={"name": campaign.name, "auto_follow_up": ["", "1"]}).text
+    session.refresh(campaign)
+    assert email_texts.read(campaign).follow_ups and not campaign.auto_follow_up
+    assert "switch automatic follow-ups on again" in html and auto_follow_ups.run(session) == 0
