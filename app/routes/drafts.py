@@ -246,7 +246,7 @@ def settings_page(request: Request, choose: bool = False):
     return render(request, "settings/page.html", {
         "nav": "settings", "profile": drafting.load_profile(), "masked_key": drafting.masked_key(),
         "jev_masked_key": jev.masked_key(), "mail": mail, "choosing": choose or not mail["enabled"],
-        "outlook_found": getattr(request.app.state, "outlook_found", []), 
+        "outlook_found": getattr(request.app.state, "outlook_found", []),
         "sign_ins": [{"provider": p, "name": a.name, "ready": a.configured()} for p, a in mailbox.SIGN_INS.items()],
     })
 
