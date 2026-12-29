@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
 import webbrowser
 from datetime import timedelta
 from pathlib import Path
@@ -39,7 +40,6 @@ from app.services import campaigns, contacts, drafting, email_texts, mail_sync, 
 from app.services.contacts import ContactForm  # noqa: E402
 from app.services.drafting import DraftResult  # noqa: E402
 from app.services.mailbox import SIGN_INS  # noqa: E402
-from app.services.oauth import ServiceUnavailable  # noqa: E402
 from app.services.outlook import SentEmail  # noqa: E402
 
 ADDRESS = "alex.martin@studio.example"
@@ -175,8 +175,17 @@ class Mailbox:
         return []
 
 
-def no_sign_in(*_):
-    raise ServiceUnavailable("Signing in is switched off in the demo.")
+def pretend_sign_in(account, provider):
+    """Signing in works without Google or Microsoft: it always connects the made-up address."""
+    account.start = lambda port, path: f"http://127.0.0.1:{PORT}/sync/{provider}/done"
+    account.finish = lambda state, code, error="": (ADDRESS, True)
+    account.forget = lambda: None
+
+
+def pretend_browser(url):
+    """What the sign-in page would do: come back to Coldout a moment later. No other address is ever opened."""
+    if url.startswith(f"http://127.0.0.1:{PORT}/sync/"):
+        threading.Timer(1.5, lambda: urllib.request.urlopen(url, timeout=10).close()).start()
 
 
 def pretend_to_send(email):
@@ -249,11 +258,11 @@ def main():
         time.sleep = writer_sleep
     mail_sync.save_settings({"enabled": True, "provider": "outlook", "address": ADDRESS, "accounts": [ADDRESS],
                              "last_sync": utcnow().isoformat()})
-    for account in SIGN_INS.values():
-        account.start = no_sign_in
+    for provider, account in SIGN_INS.items():
+        pretend_sign_in(account, provider)
     app = create_app(engine, migrate=False, background=True, mail_source_factory=Mailbox(), draft_writer=Claude(),
                      reply_sorter=Jev(), compose=lambda *a: None, compose_reply=lambda *a: True,
-                     open_link=lambda url: None, send_email=pretend_to_send)
+                     open_link=pretend_browser, send_email=pretend_to_send)
     if "--no-browser" not in sys.argv:
         threading.Timer(1.5, webbrowser.open, [f"http://127.0.0.1:{PORT}"]).start()
     print(f"Coldout with made-up people: http://127.0.0.1:{PORT}   (close this window to stop it)")

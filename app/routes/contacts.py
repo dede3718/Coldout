@@ -11,7 +11,7 @@ from app.routes.drafts import email_context
 from app.services.drafting import DraftError
 from app.services import campaigns as camp_svc
 from app.services import contacts as svc
-from app.services import calendar_sync, draft_jobs, inbox, pipeline, referrals
+from app.services import calendar_sync, draft_jobs, drafting, inbox, pipeline, referrals, sending
 from app.services.campaigns import ValidationError
 from app.services.contacts import ContactForm
 from app.web import hx_events, redirect, render
@@ -285,8 +285,30 @@ def draft_job_status(campaign_id: int, request: Request, session: SessionDep):
             message = f"Stopped after {job.done} draft{'s' if job.done != 1 else ''}: {job.stopped}"
         events = {"toast": (message, "error" if job.stopped else "success"), "contactsChanged": True}
     return render(request, "contacts/_draft_job.html", {
-        "campaign": campaign, "job": job, "to_review": len(draft_jobs.drafts_to_review(session, campaign_id)),
+        "campaign": campaign, "job": job, "can_send": sending.can_send(), "to_review": len(draft_jobs.drafts_to_review(session, campaign_id)),
     }, headers=hx_events(**events))
+
+
+@router.post("/campaigns/{campaign_id}/discard-drafts")
+def discard_all_drafts(campaign_id: int, session: SessionDep):
+    """Every draft that is still waiting in this campaign, with one undo for all of them."""
+    drafts = draft_jobs.drafts_to_review(session, _campaign(session, campaign_id).id)
+    if not drafts:
+        return HTMLResponse("", headers=hx_events(toast=("There are no drafts to discard.", "error"), contactsChanged=True))
+    token = drafting.discard(session, drafts)
+    n = len(drafts)
+    return HTMLResponse("", headers=hx_events(
+        toast=(f"{n} draft{'s' if n != 1 else ''} discarded.", "success", {"label": "Undo", "url": f"/undo-discard/{token}"}),
+        contactsChanged=True, reviewChanged=True))
+
+
+@router.post("/undo-discard/{token}")
+def undo_discard(token: str, session: SessionDep):
+    restored = drafting.undo_discard(session, token)
+    toast = (("Too late to undo that.", "error") if restored is None else
+             ("Not restored: there is a newer draft.", "error") if not restored else
+             (f"{restored} draft{'s' if restored != 1 else ''} restored.", "success"))
+    return HTMLResponse("", headers=hx_events(toast=toast, contactsChanged=True, reviewChanged=True))
 
 
 @router.post("/undo/{token}")

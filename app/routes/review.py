@@ -1,4 +1,4 @@
-"""Reviewing drafts one at a time: check, edit, approve, next. Then send all approved ones together."""
+"""Reading drafts one at a time: edit, send, next. Reading them first is optional: all can be sent together."""
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -6,7 +6,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlmodel import Session
 
 from app.db import get_session
-from app.models import Campaign, Company, Contact, Enrollment, Message, Outgoing, Stage, utcnow
+from app.models import Campaign, Company, Contact, Enrollment, Message, Outgoing, Stage
 from app.services import draft_jobs, drafting, mailbox, sending
 from app.services.contacts import display_name
 from app.services.drafting import DraftError
@@ -82,15 +82,15 @@ def _apply_edits(draft: Message, subject: str | None, body: str | None) -> None:
         draft.body = body.strip()
 
 
-@router.post("/campaigns/{campaign_id}/review/{message_id}/approve")
-def review_approve(campaign_id: int, message_id: int, request: Request, session: SessionDep,
+@router.post("/campaigns/{campaign_id}/review/{message_id}/send")
+def review_send(campaign_id: int, message_id: int, request: Request, session: SessionDep,
                    subject: Annotated[str | None, Form()] = None, body: Annotated[str | None, Form()] = None):
-    """This email may go out as shown. Nothing is sent until you press Send."""
+    """Send this email as shown, after the undo time, and show the next draft."""
     campaign = _campaign(session, campaign_id)
     draft = _draft(session, campaign_id, message_id)
     _apply_edits(draft, subject, body)
     try:
-        sending.approve(session, draft)
+        sending.send_one(session, draft)
     except sending.SendError as e:
         session.commit()  # keep the edits
         return _card(request, session, campaign, message_id - 1, {"toast": (str(e), "error")})
@@ -179,10 +179,9 @@ async def review_outlook_reply(campaign_id: int, message_id: int, request: Reque
 def review_discard(campaign_id: int, message_id: int, request: Request, session: SessionDep):
     campaign = _campaign(session, campaign_id)
     draft = _draft(session, campaign_id, message_id)
-    draft.archived_at = utcnow()
-    session.add(draft)
-    session.commit()
-    return _card(request, session, campaign, message_id, {"toast": ("Draft discarded.", "success")})
+    token = drafting.discard(session, [draft])
+    return _card(request, session, campaign, message_id, {
+        "toast": ("Draft discarded.", "success", {"label": "Undo", "url": f"/undo-discard/{token}"})})
 
 
 @router.post("/campaigns/{campaign_id}/review/{message_id}/rewrite")

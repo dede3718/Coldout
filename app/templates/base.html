@@ -45,9 +45,9 @@
       {% set now = rail(campaign) %}
       {% with here = tab == 'contacts', stages = now.stages, counts = now.counts, total = now.total %}{% include "contacts/_stage_tabs.html" %}{% endwith %}
       <div class="rail-gap"></div>
-      <nav class="index" aria-label="Campaign and app settings" data-glide>
+      <nav class="index" aria-label="Campaign settings" data-glide>
         <a class="go" href="/campaigns/{{ campaign.id }}/settings" {% if tab == 'settings' %}aria-current="page"{% endif %}>{{ icon('mail') }}<span class="go-text" data-text="Brief and emails">Brief and emails</span></a>
-        {{ settings_link(mail, nav) }}
+        {% if mail.enabled and mail.last_error %}{{ settings_link(mail, nav) }}{% endif %}
       </nav>
       {% else %}
       <nav class="index" aria-label="Main" data-glide>

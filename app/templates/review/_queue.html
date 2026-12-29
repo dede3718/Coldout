@@ -4,4 +4,5 @@
   <button type="button" class="go" hx-get="/campaigns/{{ campaign.id }}/review/card?after={{ id - 1 }}" hx-target="#review-card" hx-swap="outerHTML"
           {% if draft and draft.id == id %}aria-current="true"{% endif %}><span class="go-text" data-text="{{ who }}">{{ who }}</span></button>
   {% endfor %}
+  {% if queue | length > 1 %}<button type="button" class="go rail-end" hx-post="/campaigns/{{ campaign.id }}/discard-drafts" hx-swap="none"><span class="go-text" data-text="Discard all">Discard all</span></button>{% endif %}
 </nav>

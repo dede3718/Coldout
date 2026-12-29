@@ -16,7 +16,7 @@
   {% elif outgoing.approved %}
   <div class="strip" role="status">
     <details class="outgoing-list">
-      <summary><strong>{{ emails(outgoing.approved) }}</strong> ready to send{% if to_review and on_review %}, {{ to_review }} left to review{% endif %}</summary>
+      <summary><strong>{{ emails(outgoing.approved) }}</strong> ready to send</summary>
       <ul>
         {% for row, name, message in outgoing.waiting %}
         <li><span><strong>{{ name }}</strong> <span class="muted">{{ message.subject }}</span></span>

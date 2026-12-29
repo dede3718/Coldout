@@ -15,8 +15,8 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from app.config import DEFAULT_MODEL, MODEL_CHOICES, MODEL_PRICES, MODELS_WITH_FALLBACK
-from app.models import AiCall, Campaign, Company, Contact, Enrollment, Message, Stage
-from app.services import email_texts, keys, settings_store
+from app.models import AiCall, Campaign, Company, Contact, Enrollment, Message, Stage, utcnow
+from app.services import email_texts, keys, settings_store, undo
 from app.services.pipeline import CONVERSATION_ROLES
 from app.services.contacts import display_name
 
@@ -559,6 +559,35 @@ def current_draft(session: Session, enrollment: Enrollment) -> Message | None:
         .order_by(Message.id.desc())
     ).all()
     return next((d for d in drafts if draft_fits(session, enrollment, d)), None)
+
+
+def discard(session: Session, drafts: list[Message]) -> str:
+    """Throw these drafts away. Returns the undo token."""
+    now = utcnow()
+    for draft in drafts:
+        draft.archived_at = now
+        session.add(draft)
+    session.commit()
+    return undo.register("discard", [{"message_id": d.id, "at": now} for d in drafts])
+
+
+def undo_discard(session: Session, token: str) -> int | None:
+    """Bring discarded drafts back, except for contacts who got a new one since. None = too late."""
+    entry = undo.pop(token)
+    if entry is None or entry[0] != "discard":
+        return None
+    restored = 0
+    for snap in entry[1]:
+        draft = session.get(Message, snap["message_id"])
+        enrollment = session.get(Enrollment, draft.enrollment_id) if draft else None
+        if enrollment is None or draft.archived_at != snap["at"] or current_draft(session, enrollment) is not None:
+            continue
+        draft.archived_at = None
+        session.add(draft)
+        session.flush()
+        restored += 1
+    session.commit()
+    return restored
 
 
 def personal_spans(session: Session, enrollment: Enrollment, draft: Message) -> list[list[int]]:

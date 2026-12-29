@@ -60,6 +60,7 @@
     }
     box.querySelectorAll(".toast:not(:has(button))").forEach((old) => old.remove());  // the newest message is enough
     box.appendChild(el);
+    while (box.children.length > 3) box.firstElementChild.remove();
     setTimeout(() => el.remove(), action ? 10000 : kind === "error" ? 7000 : 4500);
   }
   window.coldoutToast = toast;
@@ -445,7 +446,7 @@
   async function draftFor(ids) {
     const n = ids.length;
     const ok = await askConfirm({ dataset: {
-      confirm: `Let Claude write ${n} draft${n > 1 ? "s" : ""}? You read each one before anything is sent. ` +
+      confirm: `Let Claude write ${n} draft${n > 1 ? "s" : ""}? Nothing is sent until you press Send. ` +
                "Contacts who already have a draft, have replied, or have no email address are skipped.",
       confirmOk: `Write ${n} draft${n > 1 ? "s" : ""}` } });
     if (ok) htmx.ajax("POST", bulkBar().getAttribute("hx-post"), { values: { action: "draft", ids }, swap: "none" });
@@ -765,7 +766,7 @@
     });
   });
 
-  // Review screen: Ctrl+Enter = "Approve & next" (or "Open in Outlook & next") (works while typing in the email).
+  // Review screen: Ctrl+Enter = "Send" and go to the next (or "Open in Outlook") (works while typing in the email).
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || !e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;  // held key: once only
     if (e.target.closest("#drawer")) return;  // typing in the side panel is not the review card

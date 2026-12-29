@@ -1,14 +1,18 @@
 {% from "_macros.html" import icon, marked_box %}
 {# One draft at a time. Every action replaces this card with the next one. #}
 <div id="review-card" class="review-card" hx-disinherit="*"
-     {% if not draft %}hx-get="/campaigns/{{ campaign.id }}/review/card" hx-trigger="{{ 'every 3s' if job and job.running else 'reviewChanged from:body' }}" hx-swap="outerHTML"{% endif %}>
+     hx-get="/campaigns/{{ campaign.id }}/review/card{% if draft %}?after={{ draft.id - 1 }}{% endif %}" hx-swap="outerHTML"
+     hx-trigger="{{ 'every 3s' if not draft and job and job.running else 'reviewChanged from:body' }}">
   {% if draft %}
   <header class="page-head">
     <div>
       <h1>{{ name }}</h1>
       <p class="muted">{{ contact.role or "" }}{% if contact.role and company %}, {% endif %}{{ company.name if company else "" }}</p>
     </div>
-    <p class="muted">Draft {{ position }} of {{ remaining }}{% if job and job.running %}, Claude is writing more{% endif %}</p>
+    <div class="actions">
+      <span class="muted">Draft {{ position }} of {{ remaining }}{% if job and job.running %}, Claude is writing more{% endif %}</span>
+      {% if can_send %}{% with to_review = remaining, quiet = True %}{% include "review/_send_all.html" %}{% endwith %}{% endif %}
+    </div>
   </header>
   <div class="review-layout">
     <section>
@@ -20,23 +24,25 @@
       <div class="actions">
         {% if can_send %}
         <button type="button" class="btn btn-primary" data-review-open
-                hx-post="/campaigns/{{ campaign.id }}/review/{{ draft.id }}/approve" hx-include="#review-draft-form"
-                hx-target="#review-card" hx-swap="outerHTML" hx-disabled-elt="this" title="Ctrl+Enter. Nothing is sent until you press Send.">Approve</button>
-        {% elif reply_in_thread %}
-        <button type="button" class="btn btn-primary" data-review-open
+                hx-post="/campaigns/{{ campaign.id }}/review/{{ draft.id }}/send" hx-include="#review-draft-form"
+                hx-target="#review-card" hx-swap="outerHTML" hx-disabled-elt="this" title="Ctrl+Enter. You have a minute to undo.">Send</button>
+        {% else %}
+        {% with to_review = remaining %}{% include "review/_send_all.html" %}{% endwith %}
+        {% if reply_in_thread %}
+        <button type="button" class="btn" data-review-open
                 hx-post="/campaigns/{{ campaign.id }}/review/{{ draft.id }}/outlook-reply" hx-include="#review-draft-form"
                 hx-target="#review-card" hx-swap="outerHTML" hx-disabled-elt="this"
                 title="Ctrl+Enter. Opens a reply to your last email.">Open as reply in {{ mailbox().app }}</button>
         {% else %}
-        <button type="button" class="btn btn-primary" data-mail-app data-review-open data-form="review-draft-form" data-to="{{ contact.email }}"
+        <button type="button" class="btn" data-mail-app data-review-open data-form="review-draft-form" data-to="{{ contact.email }}"
                 data-used-url="/campaigns/{{ campaign.id }}/review/{{ draft.id }}/opened" data-target="#review-card"
                 title="Ctrl+Enter">Open in {{ mailbox().app }}</button>
         {% endif %}
+        {% endif %}
         <button type="button" class="btn" hx-get="/campaigns/{{ campaign.id }}/review/card?after={{ draft.id }}"
-                hx-target="#review-card" hx-swap="outerHTML">Skip</button>
+                hx-target="#review-card" hx-swap="outerHTML">Next</button>
         <button type="button" class="btn btn-ghost btn-danger" hx-post="/campaigns/{{ campaign.id }}/review/{{ draft.id }}/discard"
-                hx-target="#review-card" hx-swap="outerHTML"
-                data-confirm="Discard this draft?" data-confirm-ok="Discard">Discard</button>
+                hx-target="#review-card" hx-swap="outerHTML">Discard</button>
         <span class="muted save-state" id="review-save-state" aria-live="polite"></span>
       </div>
       <details class="rewrite"><summary>Rewrite with Claude</summary>
@@ -68,9 +74,10 @@
   {% else %}
   <div class="empty-state">
     <h1>{% if remaining %}You've reached the end{% else %}No drafts left to review{% endif %}</h1>
-    <p>{% if remaining %}{{ remaining }} skipped draft{{ "s" if remaining != 1 }} still waiting.{% elif can_send %}Approved emails go out when you press Send. You then have a minute to undo.{% else %}Send the ones you opened in {{ mailbox().app }}. Coldout notices, and moves the contacts to “Contacted”.{% endif %}</p>
+    <p>{% if remaining %}{{ remaining }} draft{{ "s" if remaining != 1 }} not sent yet.{% elif can_send %}Coldout moves the contacts to “Contacted” once their emails are sent.{% else %}Send the ones you opened in {{ mailbox().app }}. Coldout notices, and moves the contacts to “Contacted”.{% endif %}</p>
     <div class="actions">
-      {% if remaining %}<a class="btn btn-primary" href="/campaigns/{{ campaign.id }}/review">Review skipped drafts</a>{% endif %}
+      {% if remaining %}{% with to_review = remaining %}{% include "review/_send_all.html" %}{% endwith %}
+      <a class="btn" href="/campaigns/{{ campaign.id }}/review">Start again</a>{% endif %}
       <a class="btn" href="/campaigns/{{ campaign.id }}">Back to campaign</a>
     </div>
   </div>

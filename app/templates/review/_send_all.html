@@ -1,0 +1,7 @@
+{# Sends every draft that is ready, with a minute to undo. Needs: campaign, to_review, can_send #}
+{% if can_send %}
+<button type="button" class="btn {{ 'btn-primary' if not quiet }}" hx-post="/campaigns/{{ campaign.id }}/send-all" hx-target="#sending-bar" hx-swap="outerHTML"
+        hx-disabled-elt="this" {% if quiet %}hx-sync="#review-draft-form:queue"{% endif %} title="You have a minute to undo">Send {{ "all " ~ to_review if to_review != 1 else "1 email" }}</button>
+{% else %}
+<a class="btn btn-primary" href="/settings?choose=1#email">Connect your email to send</a>
+{% endif %}

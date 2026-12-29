@@ -30,12 +30,12 @@
   <p>{% if mailbox().provider == "google" %}<a class="btn" target="_blank" rel="noopener" href="{{ gmail_compose_url(mailbox().address, contact.email) }}">New email in Gmail</a>
     {%- else %}<a class="btn" href="mailto:{{ contact.email }}">New email in Outlook</a>{% endif %}</p>
   {% elif outgoing %}
-  <h3>{{ {"approved": "Approved", "scheduled": "Scheduled", "sending": "Sending", "sent": "Sent", "held": "Not sent", "unsure": "Coldout isn't sure this was sent"}[outgoing.status] }}</h3>
+  <h3>{{ {"approved": "Ready to send", "scheduled": "Sending in a minute", "sending": "Sending", "sent": "Sent", "held": "Not sent", "unsure": "Coldout isn't sure this was sent"}[outgoing.status] }}</h3>
   {% if outgoing.error %}<p>{{ outgoing.error }}</p>{% endif %}
   <div class="letter"><p class="letter-subject">{{ draft.subject }}</p><p class="letter-text">{{ draft.body }}</p></div>
   {% if outgoing.status in ("approved", "scheduled", "held") %}
   <div class="actions"><button type="button" class="btn" hx-post="/messages/{{ draft.id }}/take-back"
-          hx-target="#email-section" hx-swap="outerHTML">Move back to drafts</button></div>
+          hx-target="#email-section" hx-swap="outerHTML">{{ "Undo" if outgoing.status == "scheduled" else "Move back to drafts" }}</button></div>
   {% endif %}
   {% elif not has_api_key and not draft %}
   <h3>Email</h3>
@@ -52,29 +52,36 @@
     <input class="letter-subject" type="text" name="subject" value="{{ draft.subject }}" maxlength="300" autocomplete="off" aria-label="Subject">
     {{ marked_box("", "body", draft.body, 9, label="Message", marks=marks, attrs='spellcheck="true"') }}
   </form>
-  <div class="actions">
-    {% if can_send and draft.status == "draft" %}
-    <button type="button" class="btn btn-primary" hx-post="/messages/{{ draft.id }}/approve" hx-include="#draft-form"
-            hx-target="#email-section" hx-swap="outerHTML" hx-disabled-elt="this">Approve</button>
-    {% endif %}
-    {% set main = "" if can_send and draft.status == "draft" else "btn-primary" %}
+  {% macro by_hand(kind) %}
     {% if mode == "reply" %}
-    <button type="button" class="btn {{ main }}" data-copy-draft data-copied-url="/messages/{{ draft.id }}/copied"
+    <button type="button" class="{{ kind }}" data-copy-draft data-copied-url="/messages/{{ draft.id }}/copied"
             title="Then press Reply on their email in {{ app }} and paste it">Copy reply</button>
     {% else %}
     {% if reply_in_thread %}
-    <button type="button" class="btn {{ main }}" hx-post="/messages/{{ draft.id }}/outlook-reply" hx-include="#draft-form"
+    <button type="button" class="{{ kind }}" hx-post="/messages/{{ draft.id }}/outlook-reply" hx-include="#draft-form"
             hx-target="#email-section" hx-swap="outerHTML" hx-disabled-elt="this"
             title="Opens a reply to your last email, so it stays in the same conversation">
       <span class="when-idle">Open as reply in {{ app }}</span><span class="when-busy">Opening {{ app }}</span></button>
     {% else %}
-    <button type="button" class="btn {{ main }}" data-mail-app data-to="{{ contact.email }}"
+    <button type="button" class="{{ kind }}" data-mail-app data-to="{{ contact.email }}"
             data-used-url="/messages/{{ draft.id }}/opened">Open in {{ app }}</button>
     {% endif %}
-    <button type="button" class="btn btn-ghost" data-copy-draft data-copied-url="/messages/{{ draft.id }}/copied">Copy text</button>
+    <button type="button" class="{{ kind }}" data-copy-draft data-copied-url="/messages/{{ draft.id }}/copied">Copy text</button>
+    {% endif %}
+  {% endmacro %}
+  <div class="actions">
+    {% if can_send and draft.status == "draft" %}
+    <button type="button" class="btn btn-primary" hx-post="/messages/{{ draft.id }}/send" hx-include="#draft-form"
+            hx-target="#email-section" hx-swap="outerHTML" hx-disabled-elt="this" title="You have a minute to undo">Send</button>
+    {% elif not can_send %}
+    <a class="btn btn-primary" href="/settings?choose=1#email">Connect your email to send</a>
     {% endif %}
     <button type="button" class="btn btn-ghost btn-danger" data-discard hx-post="/messages/{{ draft.id }}/discard"
-            hx-target="#email-section" hx-swap="outerHTML" data-confirm="Discard this draft?" data-confirm-ok="Discard">Discard</button>
+            hx-target="#email-section" hx-swap="outerHTML">Discard</button>
+    {% if can_send %}
+    <details class="menu push" data-menu><summary class="btn btn-ghost">More</summary>
+      <div class="menu-list" data-glide>{{ by_hand("") }}</div></details>
+    {% else %}{{ by_hand("btn") }}{% endif %}
   </div>
   {% if mailbox().provider == "outlook" and mode != "reply" and not reply_in_thread and not can_send %}
   <p class="hint"><button type="button" class="link-btn" hx-post="/messages/{{ draft.id }}/outlook" hx-include="#draft-form"
