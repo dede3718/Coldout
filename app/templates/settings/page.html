@@ -43,33 +43,41 @@
       <span class="set-change">{{ "Change" if mail.enabled else "Connect" }}</span></summary>
     <div class="set-body">
       {% if mail.enabled and mail.last_error %}<div class="form-alert" role="alert">Coldout couldn't check your email: {{ mail.last_error }}</div>{% endif %}
-      {% if mail.enabled and mail.needs_sign_in %}<form method="post" action="/sync/google"><button class="btn btn-primary">Sign in again</button></form>{% endif %}
+      {% if mail.enabled and mail.needs_sign_in %}<form method="post" action="/sync/sign-in/{{ mail.provider }}"><button class="btn btn-primary">Sign in again</button></form>{% endif %}
       {% if mail.enabled and not mail.address and mail.accounts | length > 1 %}<p>Coldout reads all of these mailboxes. Choose one if you only want to work from that address.</p>{% endif %}
-      <p>{{ "Work from another address:" if mail.enabled else "Coldout sends from this address, notices replies and moves people along. Which one is it?" }}</p>
+      <p>{{ "Work from another address:" if mail.enabled else "Connect the address you write from. Coldout sends your approved emails from it and notices the replies." }}</p>
       <div class="actions">
+        {% for s in sign_ins %}
+        <form method="post" action="/sync/sign-in/{{ s.provider }}" data-submit-once><button class="btn" {% if not s.ready %}disabled{% endif %}>Sign in with {{ s.name }}</button></form>
+        {% endfor %}
+      </div>
+      {% set missing = sign_ins | rejectattr("ready") | map(attribute="name") | list %}
+      <p class="hint">You sign in on their own page, so Coldout never sees your password.
+        {% if missing %}{{ missing | join(" and ") }} sign-in still has to be set up in this copy of Coldout.{% endif %}</p>
+      <details class="rewrite" {% if outlook_found | length > 1 %}open{% endif %}><summary>Does your work or university block the sign-in?</summary>
+        <p>Then Coldout can use the classic Outlook app on this PC, where you're already signed in. No approval needed.</p>
+        <div class="actions">
         {% if outlook_found | length > 1 %}
         <form method="post" action="/sync/outlook/use" class="actions">
           {% for a in outlook_found %}
-          <button class="btn" name="address" value="{{ a }}" {% if mail.enabled and a == mail.address %}disabled{% endif %}>{{ a }}{% if mail.enabled and a == mail.address %} (in use){% endif %}</button>
+          {% set in_use = mail.enabled and mail.provider == "outlook" and a == mail.address %}
+          <button class="btn" name="address" value="{{ a }}" {% if in_use %}disabled{% endif %}>{{ a }}{% if in_use %} (in use){% endif %}</button>
           {% endfor %}
         </form>
         {% else %}
-        <form method="post" action="/sync/outlook" data-submit-once><button class="btn">Find my Outlook addresses</button></form>
+        <form method="post" action="/sync/outlook" data-submit-once><button class="btn">Use the classic Outlook app</button></form>
         {% endif %}
-        <form method="post" action="/sync/google" data-submit-once><button class="btn" {% if not google_ready %}disabled{% endif %}>Sign in with Google</button></form>
-      </div>
-      <p class="hint">Outlook means the classic Outlook app on this PC.
-        {% if google_ready %}Google may say it hasn't verified Coldout: choose Advanced, then “Go to Coldout”.{% else %}Google isn't available yet: this copy of Coldout still has to be registered with Google.{% endif %}</p>
+        </div>
+      </details>
       <form method="post" action="/sync/settings" class="set-reads">
         <h2>What Coldout reads</h2>
-        <p class="hint">Only emails to and from the people in your campaigns. Everyone else's are never opened. It sends only what you approved, after you press Send.</p>
-        <label class="check"><input type="checkbox" name="read_reply_text" {% if mail.read_reply_text %}checked{% endif %}> The text of their replies, so Jev can sort them</label>
-        <label class="check"><input type="checkbox" name="read_calendar" {% if mail.read_calendar %}checked{% endif %}> My calendar, for meetings with them</label>
-        <label class="check">For a new address, look back <input name="lookback_days" type="number" min="1" max="90" value="{{ mail.lookback_days }}"> days</label>
+        <p class="hint">Only emails to and from your contacts. All others are never opened.</p>
+        <label class="check"><input type="checkbox" name="read_reply_text" {% if mail.read_reply_text %}checked{% endif %}> Replies from my contacts, so Jev can sort them</label>
+        <label class="check"><input type="checkbox" name="read_calendar" {% if mail.read_calendar %}checked{% endif %}> Meetings with my contacts, to update their stage</label>
         <button class="btn">Save</button>
       </form>
       {% if mail.enabled %}
-      <form method="post" action="/sync/disconnect" data-confirm="Disconnect this address? Coldout stops noticing emails and replies. Contacts and history stay." data-confirm-ok="Disconnect">
+      <form method="post" action="/sync/disconnect" data-confirm="Disconnect this address? Coldout stops sending and noticing replies. Your contacts, history and saved replies stay." data-confirm-ok="Disconnect">
         <button class="btn btn-ghost btn-danger">Disconnect</button>
       </form>
       {% endif %}

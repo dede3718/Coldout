@@ -29,7 +29,7 @@ class FakeGoogle:
     def __init__(self, address="sam@gmail.example"):
         self.address = address
         self.messages, self.events, self.drafts = [], [], []
-        self.scopes = " ".join(google_auth.SCOPES)
+        self.scopes = " ".join(google_auth.account.scopes)
         self.revoked = False          # access removed in the Google account
         self.answers = []             # status codes to give first, e.g. [429, 500]
         self.requests: list[httpx.Request] = []
@@ -54,10 +54,10 @@ class FakeGoogle:
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         url, path = request.url, request.url.path
-        if str(url).startswith(google_auth.REVOKE_URL):
+        if str(url).startswith(google_auth.account.revoke_url):
             self.revoked = True
             return httpx.Response(200)
-        if str(url) == google_auth.TOKEN_URL:
+        if str(url) == google_auth.account.token_url:
             return self._token({k: v[0] for k, v in parse_qs(request.content.decode()).items()})
         if self.answers:
             return httpx.Response(self.answers.pop(0), json={"error": {}})

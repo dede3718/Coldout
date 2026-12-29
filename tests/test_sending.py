@@ -9,6 +9,7 @@ from sqlmodel import Session, select
 from app.db import make_engine, run_migrations
 from app.models import Enrollment, Message, Outgoing, utcnow
 from app.services import campaigns as camp_svc, contacts as csvc, gmail, mail_sync, mailbox, outlook, sending
+from app.services.oauth import ServiceUnavailable
 from app.services.outlook import MaybeSent, OutlookUnavailable, ReceivedEmail, RefusedEmail, SentEmail
 from tests.fake_google import draft_email, gmail_message
 from tests.test_email_account import google, joined, opened, signed_in, web  # noqa: F401 - fixtures
@@ -242,7 +243,7 @@ def test_gmail_sends_in_the_conversation(signed_in, monkeypatch):  # noqa: F811
 
 
 @pytest.mark.parametrize("answer,error", [(500, MaybeSent), (httpx.ReadTimeout("slow"), MaybeSent),
-                                          (httpx.ConnectError("offline"), gmail.google_auth.GoogleUnavailable), (400, RefusedEmail)])
+                                          (httpx.ConnectError("offline"), ServiceUnavailable), (400, RefusedEmail)])
 def test_gmail_never_repeats_an_email_that_may_have_left(signed_in, monkeypatch, answer, error):  # noqa: F811
     tries = []
     real = signed_in.handle

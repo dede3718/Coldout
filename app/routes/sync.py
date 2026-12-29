@@ -9,7 +9,7 @@ from sqlmodel import Session
 from app import config
 from app.db import get_session
 from app.models import MailEvent
-from app.services import google_auth, mail_sync, mailbox
+from app.services import mail_sync, mailbox
 from app.services.outlook import MailUnavailable
 from app.web import hx_events, redirect, render
 
@@ -49,31 +49,37 @@ def use_outlook_address(request: Request, session: SessionDep, address: Annotate
 
 
 def _use(session: Session, provider: str, address: str):
-    if mailbox.current()["provider"] == "google" and provider != "google":
-        google_auth.forget()  # no longer needed: don't keep access to it
-    mail_sync.use_account(session, provider, address)
+    mailbox.use(session, provider, address)
     return redirect("/settings", f"Coldout now works from {address}.")
 
 
-@router.post("/sync/google")
-def sign_in_with_google(request: Request):
-    """Google's page opens in your normal browser, where you're probably signed in already."""
+def _sign_in(provider: str):
+    if provider not in mailbox.SIGN_INS:
+        raise HTTPException(404)
+    return mailbox.SIGN_INS[provider]
+
+
+@router.post("/sync/sign-in/{provider}")
+def sign_in(provider: str, request: Request):
+    """Google's or Microsoft's page opens in your normal browser, where you're probably signed in already."""
+    account = _sign_in(provider)
     try:
-        url = google_auth.start(f"http://127.0.0.1:{request.url.port or config.PORT}/sync/google/done")
+        url = account.start(request.url.port or config.PORT, f"/sync/{provider}/done")
     except MailUnavailable as e:
         return redirect(CHOOSE, str(e), "error")
     request.app.state.open_link(url)
-    return redirect(CHOOSE, "Continue in your browser: Google is asking you to sign in.")
+    return redirect(CHOOSE, f"Continue in your browser: {account.name} is asking you to sign in.")
 
 
-@router.get("/sync/google/done")
-def google_signed_in(request: Request, session: SessionDep, state: str = "", code: str = "", error: str = ""):
-    """Google sends your browser here after signing in."""
+@router.get("/sync/{provider}/done")
+def signed_in(provider: str, request: Request, session: SessionDep, state: str = "", code: str = "", error: str = ""):
+    """They send your browser here after signing in."""
+    account = _sign_in(provider)
     try:
-        address, calendar = google_auth.finish(state, code, error)
+        address, calendar = account.finish(state, code, error)
     except MailUnavailable as e:
         return render(request, "sync/signed_in.html", {"problem": str(e)}, status_code=400)
-    mail_sync.use_account(session, "google", address, read_calendar=calendar)
+    mailbox.use(session, provider, address, read_calendar=calendar)
     return render(request, "sync/signed_in.html", {"address": address, "calendar": calendar})
 
 
@@ -84,11 +90,8 @@ def sync_disconnect():
 
 
 @router.post("/sync/settings")
-def sync_settings(lookback_days: Annotated[str, Form()] = "14",
-                  read_reply_text: Annotated[str, Form()] = "", read_calendar: Annotated[str, Form()] = ""):
-    days = int(lookback_days) if lookback_days.isdigit() and 1 <= int(lookback_days) <= 90 else 14
-    mail_sync.save_settings({"lookback_days": days, "read_reply_text": read_reply_text == "on",
-                             "read_calendar": read_calendar == "on"})
+def sync_settings(read_reply_text: Annotated[str, Form()] = "", read_calendar: Annotated[str, Form()] = ""):
+    mail_sync.save_settings({"read_reply_text": read_reply_text == "on", "read_calendar": read_calendar == "on"})
     return redirect("/settings", "Saved.")
 
 

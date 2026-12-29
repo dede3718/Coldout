@@ -26,9 +26,10 @@ from sqlmodel import Session, select
 from app.models import AiCall, Campaign, Contact, Enrollment, Judgment, MailEvent, Meeting, Message, Stage, utcnow
 from app.services import calendar_sync, contacts as csvc, drafting, jev, pipeline, referrals, reply_sorting, settings_store
 from app.services.contacts import display_name
-from app.services.google_auth import SignInNeeded
+from app.services.oauth import SignInNeeded
 from app.services.outlook import MailUnavailable, ReceivedEmail
 
+LOOK_BACK = timedelta(days=14)     # how far back a newly connected address is read
 OVERLAP = timedelta(days=2)       # re-scan a little before the last sync, in case Outlook was offline
 FOLLOW_UP_GAP = timedelta(hours=24)
 AUTO_INTERVAL = timedelta(minutes=2)
@@ -48,7 +49,7 @@ DEFAULTS = {"enabled": False,
             "provider": "outlook", "address": "", "needs_sign_in": False,
             # Planned meetings from an address used before: they're not in the new calendar, but still on.
             "other_calendar": [],
-            "lookback_days": 14, "cursor": None, "cursor_in": None,
+            "cursor": None, "cursor_in": None,
             "last_sync": None,
             "last_error": None, "last_report": None, "accounts": [], "outbox_waiting": 0,
             # Read the text of replies from Coldout contacts (needed for Jev). Never other people's emails.
@@ -528,7 +529,7 @@ def run_sync(session: Session, source_factory, now: datetime | None = None, sort
     try:
         settings = load_settings()
         now = now or utcnow()
-        first_window = now - timedelta(days=settings["lookback_days"])
+        first_window = now - LOOK_BACK
         cursor_out, cursor_in = _parse(settings["cursor"]), _parse(settings["cursor_in"])
         since_out = cursor_out - OVERLAP if cursor_out else first_window
         since_in = cursor_in - OVERLAP if cursor_in else first_window

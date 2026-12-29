@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 
 from app.db import get_session
 from app.models import Contact, Enrollment, Message, Stage, utcnow
-from app.services import drafting, google_auth, inbox, jev, mail_sync, mailbox, pipeline, sending
+from app.services import drafting, inbox, jev, mail_sync, mailbox, pipeline, sending
 from app.services.drafting import DraftError
 from app.services.outlook import MailUnavailable
 from app.web import hx_events, redirect, render
@@ -51,7 +51,7 @@ def email_context(session: Session, enrollment: Enrollment) -> dict:
         "is_follow_up": drafting.is_follow_up(session, enrollment), "email_history": history,
         "mode": drafting.draft_mode(session, enrollment),
         "answered": drafting.already_answered(session, enrollment),
-        "reply_in_thread": drafting.draft_mode(session, enrollment) == "follow_up"
+        "reply_in_thread": drafting.draft_mode(session, enrollment) == "follow_up" and mailbox.can_open_replies()
                            and drafting.thread_original_id(session, enrollment) is not None,
         # After a reply the conversation continues in Outlook: Claude only writes first emails and follow-ups.
         "in_conversation": stage.system_role in pipeline.CONVERSATION_ROLES, "stage": stage,
@@ -140,7 +140,7 @@ def save_draft(message_id: int, session: SessionDep, subject: Annotated[str | No
 
 def _keep_open() -> str:
     """Classic Outlook only sends while it's open."""
-    return "" if mailbox.current()["provider"] == "google" else " Leave classic Outlook open until it's sent."
+    return "" if mailbox.current()["provider"] != "outlook" else " Leave classic Outlook open until it's sent."
 
 
 @router.post("/messages/{message_id}/outlook")
@@ -246,7 +246,8 @@ def settings_page(request: Request, choose: bool = False):
     return render(request, "settings/page.html", {
         "nav": "settings", "profile": drafting.load_profile(), "masked_key": drafting.masked_key(),
         "jev_masked_key": jev.masked_key(), "mail": mail, "choosing": choose or not mail["enabled"],
-        "outlook_found": getattr(request.app.state, "outlook_found", []), "google_ready": google_auth.configured(),
+        "outlook_found": getattr(request.app.state, "outlook_found", []), 
+        "sign_ins": [{"provider": p, "name": a.name, "ready": a.configured()} for p, a in mailbox.SIGN_INS.items()],
     })
 
 
