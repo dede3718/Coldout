@@ -285,10 +285,10 @@ def _start_drafting(request: Request, session: Session, campaign_id: int, enroll
 def draft_job_status(campaign_id: int, request: Request, session: SessionDep):
     """Progress banner on the campaign page: writing / ready to review. Polls while a run is going."""
     campaign = _campaign(session, campaign_id)
-    job = draft_jobs.current(campaign_id)
+    job = draft_jobs.snapshot(campaign_id)
     events = {}
     if job is not None and job.finished and not job.announced:
-        job.announced = True
+        draft_jobs.current(campaign_id).announced = True
         message = f"{job.done} draft{'s' if job.done != 1 else ''} ready to review."
         if job.skipped:
             message += f" {job.skipped} skipped: they changed meanwhile (new draft, reply...)."

@@ -6,7 +6,7 @@ run a few at a time and read it back at a tenth of the price. Errors that would 
 """
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from sqlmodel import Session, select
 
@@ -45,6 +45,13 @@ class DraftJob:
 
 def current(campaign_id: int) -> DraftJob | None:
     return _jobs.get(campaign_id)
+
+
+def snapshot(campaign_id: int) -> DraftJob | None:
+    """The run as it is right now. A page must read it from one copy: if the run ended halfway through building the
+    page, it would show the old number of drafts and stop asking for the new one."""
+    job = _jobs.get(campaign_id)
+    return replace(job) if job is not None else None
 
 
 def eligible(session: Session, enrollments: list[Enrollment]) -> tuple[list[Enrollment], dict[str, int]]:

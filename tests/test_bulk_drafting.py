@@ -253,3 +253,18 @@ def test_three_threads_on_a_real_database_file(tmp_path):
         assert len(s.exec(select(AiCall).where(AiCall.purpose == "draft")).all()) == 12
     assert len(written) == 1  # the campaign's email is written once, not once per thread
     file_engine.dispose()
+
+
+def test_a_run_that_ends_while_the_banner_is_built_is_still_followed(client, session, campaign, monkeypatch):
+    job = draft_jobs._jobs[campaign.id] = draft_jobs.DraftJob(campaign.id, [1])
+    real = draft_jobs.drafts_to_review
+
+    def ends_meanwhile(*args):
+        job.done, job.finished = 1, True
+        return real(*args)
+    monkeypatch.setattr(draft_jobs, "drafts_to_review", ends_meanwhile)
+    try:
+        assert "every 2s" in client.get(f"/campaigns/{campaign.id}/draft-job").text, "it asks again"
+        assert events(client.get(f"/campaigns/{campaign.id}/draft-job"))["toast"]["message"] == "1 draft ready to review."
+    finally:
+        draft_jobs._jobs.clear()

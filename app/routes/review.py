@@ -42,11 +42,12 @@ def _names(session: Session, queue: list[Message]) -> list[tuple[int, str]]:
 
 def _card_context(session: Session, campaign: Campaign, after: int = 0) -> dict:
     """The next draft after `after` (Skip moves forward; when you reach the end, skipped ones remain)."""
+    job = draft_jobs.snapshot(campaign.id)  # before counting the drafts, so a run that ends now is asked for again
     queue = draft_jobs.drafts_to_review(session, campaign.id)
     later = [m for m in queue if m.id > after]
     draft = later[0] if later else None
     ctx = {"can_send": sending.can_send(campaign), "campaign": campaign, "draft": draft, "remaining": len(queue), "skipped": len(queue) - len(later),
-           "position": queue.index(draft) + 1 if draft else 0, "job": draft_jobs.current(campaign.id), "queue": _names(session, queue)}
+           "position": queue.index(draft) + 1 if draft else 0, "job": job, "queue": _names(session, queue)}
     if draft is not None:
         enrollment = session.get(Enrollment, draft.enrollment_id)
         contact = session.get(Contact, enrollment.contact_id)
