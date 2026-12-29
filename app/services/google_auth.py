@@ -17,7 +17,7 @@ class GoogleAccount(oauth.Account):
     needed, calendar_scope = (READ_MAIL, WRITE_DRAFTS), READ_CALENDAR
     extra = {"access_type": "offline", "prompt": "consent select_account"}
     id_key, secret_key = "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"
-    refused = "Google sign-in was cancelled. Nothing was changed."
+    refused = "Gmail sign-in was cancelled. Nothing was changed."
 
     def address(self, client, headers):
         profile = client.get(f"{GMAIL}/profile", headers=headers)

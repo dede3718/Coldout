@@ -108,7 +108,7 @@ def test_unticked_gmail_permission_is_explained_and_unticked_calendar_is_accepte
 def test_without_registration_the_google_button_is_off(web, monkeypatch):
     monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
     monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
-    assert "Google and Microsoft sign-in still has to be set up" in web.get("/settings").text
+    assert "Gmail and Outlook sign-in still has to be set up" in web.get("/settings").text
     assert "set up in this copy" in web.post("/sync/sign-in/google").text
 
 

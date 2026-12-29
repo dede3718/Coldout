@@ -138,7 +138,7 @@ class Account:
     def start(self, port: int, path: str) -> str:
         """The address of the sign-in page for a new sign-in, which comes back to this port and path."""
         if not self.configured():
-            raise ServiceUnavailable(f"{self.name} sign-in isn't set up in this copy of Coldout yet.")
+            raise ServiceUnavailable(f"{self.mail_name} sign-in isn't set up in this copy of Coldout yet.")
         redirect_uri = f"http://{self.redirect_host}:{port}{path}"
         now = time.monotonic()
         verifier, state = secrets.token_urlsafe(64), secrets.token_urlsafe(32)
@@ -192,7 +192,7 @@ class Account:
                 return self._access["token"]
             refresh_token = self._refresh_token()
             if refresh_token is None:
-                raise SignInNeeded(f"You're signed out of {self.name}. Sign in again.")
+                raise SignInNeeded(f"You're signed out of {self.mail_name}. Sign in again.")
             answer = client.post(self.token_url, data={
                 **self._app(), "refresh_token": refresh_token, "grant_type": "refresh_token"})
             if answer.status_code in (400, 401):

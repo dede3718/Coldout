@@ -106,7 +106,7 @@ def connected(microsoft, session):
 
 def test_sign_in_from_the_page_next_to_google(web, signed_in, microsoft, opened):  # noqa: F811
     page = web.get("/settings").text
-    assert "Sign in with Google" in page and "Sign in with Microsoft" in page and "look back" not in page
+    assert "Sign in with Gmail" in page and "Sign in with Outlook" in page and "look back" not in page
     web.post("/sync/sign-in/microsoft")
     asked = {k: v[0] for k, v in parse_qs(urlparse(opened[0]).query).items()}
     assert asked["redirect_uri"].startswith("http://localhost:") and asked["redirect_uri"].endswith("/sync/microsoft/done")

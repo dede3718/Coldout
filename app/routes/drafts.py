@@ -252,10 +252,10 @@ def settings_page(request: Request, choose: bool = False):
     mail, accounts = mail_sync.load_settings(), mail_sync.connected()
     return render(request, "settings/page.html", {
         "nav": "settings", "profile": drafting.load_profile(), "masked_key": drafting.masked_key(),
-        "jev_masked_key": jev.masked_key(), "mail": mail, "accounts": accounts, "app_names": mailbox.APP_NAMES,
+        "jev_masked_key": jev.masked_key(), "mail": mail, "accounts": accounts, "app_names": {**mailbox.APP_NAMES, "outlook": "Classic Outlook"},
         "choosing": choose or not accounts,
         "outlook_found": getattr(request.app.state, "outlook_found", []),
-        "sign_ins": [{"provider": p, "name": a.name, "ready": a.configured()} for p, a in mailbox.SIGN_INS.items()],
+        "sign_ins": [{"provider": p, "name": a.mail_name, "ready": a.configured()} for p, a in mailbox.SIGN_INS.items()],
     })
 
 
