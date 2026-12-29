@@ -41,7 +41,7 @@ from sqlmodel import Session, select  # noqa: E402
 
 from app.db import make_engine, run_migrations  # noqa: E402
 from app.main import create_app  # noqa: E402
-from app.models import Campaign, Contact, Enrollment, Judgment, Meeting, Message, Referral, utcnow  # noqa: E402
+from app.models import Campaign, Contact, Enrollment, Judgment, MailEvent, Meeting, Message, Referral, utcnow  # noqa: E402
 from app.services import campaigns, contacts, drafting, email_texts, mail_sync, pipeline, referrals  # noqa: E402
 from app.services.contacts import ContactForm  # noqa: E402
 from app.services.drafting import DraftResult  # noqa: E402
@@ -260,7 +260,7 @@ def fill(session, name, ask, about, people, subject, first, follow, language="En
                 referrals.add_contact(session, referral, source="ai", commit=False)
         if step == "2":
             session.add(Message(enrollment_id=enrollment.id, direction="out", status="sent", subject=f"Re: {subject}",
-                                body=follow.replace("[first name]", given), sent_at=at, external_id=f"fu:{enrollment.id}|e{enrollment.id}"))
+                                body=follow.replace("[first name]", given), sent_at=at, external_id=f"out:f{enrollment.id}|e{enrollment.id}"))
         if int(step) > 1:
             target = pipeline.role_stage(session, campaign.id, ROLES[int(step)])
             if target is not None:
@@ -295,6 +295,12 @@ def main():
     with Session(engine) as session:
         mail_sync.use_account(session, "google", SECOND)
         session.get(Campaign, 1).send_from = SECOND
+        for message in session.exec(select(Message).where(Message.external_id.is_not(None))).all():
+            enrollment = session.get(Enrollment, message.enrollment_id)  # each conversation is on its campaign's address
+            session.add(MailEvent(external_id=f"{message.external_id.split('|')[0]}|{enrollment.contact_id}",
+                                  contact_id=enrollment.contact_id, enrollment_id=enrollment.id, direction=message.direction,
+                                  mail_at=message.sent_at, subject=message.subject, status="applied",
+                                  account=SECOND if enrollment.campaign_id == 1 else ADDRESS))
         session.commit()
     for provider, account in SIGN_INS.items():
         pretend_sign_in(account, provider)
