@@ -102,8 +102,28 @@ def campaign_settings(campaign: Campaign) -> dict:
     return load_settings(campaign.send_from or None)
 
 
+def contact_settings(session: Session, enrollment: Enrollment) -> dict:
+    """The address emails to this contact go out from, connected or not. A conversation stays on the address it is
+    on, because the earlier email only exists in that mailbox. Everyone else gets the campaign's address."""
+    earlier = drafting.conversation_email(session, enrollment)
+    if earlier is not None:
+        event = session.exec(select(MailEvent).where(
+            MailEvent.external_id == f"{earlier[0]}:{earlier[1]}|{enrollment.contact_id}")).first()
+        if event is not None:
+            return load_settings(event.account or None)
+    return campaign_settings(session.get(Campaign, enrollment.campaign_id))
+
+
+def _keep_conversations(session: Session, address: str) -> None:
+    """Emails from when there was only this address belong to it, whatever the default is from now on."""
+    if address:
+        session.execute(update(MailEvent).where(MailEvent.account == "").values(account=address))
+        session.commit()
+
+
 def _keep_campaigns(session: Session, address: str) -> None:
     """Another default is coming: campaigns that used this one until now keep it, and so do its meetings."""
+    _keep_conversations(session, address)
     if address:
         session.execute(update(Campaign).where(Campaign.send_from == "").values(send_from=address))
         session.execute(update(Meeting).where(Meeting.account == "").values(account=address))
@@ -131,6 +151,8 @@ def use_account(session: Session, provider: str, address: str, read_calendar: bo
         values.update(_AFRESH)
     if old["enabled"] and old["address"] != address:
         _keep_campaigns(session, old["address"])
+    if not old["enabled"] and old["address"] != address:
+        _keep_conversations(session, old["address"])
     save_settings(values, address)
     if not old["enabled"]:
         _set_default(address)
@@ -539,7 +561,7 @@ def _process(session: Session, contact: Contact, at: datetime, direction: str, e
         return
     record = MailEvent(body=getattr(email, "body", None) if direction == "in" else None,
                        external_id=key, contact_id=contact.id, direction=direction, mail_at=at,
-                       subject=email.subject[:300], status="no_action")
+                       subject=email.subject[:300], status="no_action", account=account)
     if direction == "in" and email.auto_reply:
         record.status = "auto_reply"
         record.action = "automatic reply (e.g. out of office) — nobody moved"

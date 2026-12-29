@@ -47,12 +47,12 @@ def email_context(session: Session, enrollment: Enrollment) -> dict:
     return {
         "enrollment": enrollment, "contact": contact, "campaign": campaign, "draft": draft, "verdicts": verdicts,
         "outgoing": sending.entry(session, draft.id) if draft else None,
-        "can_send": sending.can_send(campaign),
+        "can_send": sending.can_send(campaign) or sending.can_send_to(session, enrollment), "box": mailbox.for_contact(session, enrollment),
         "marks": drafting.personal_spans(session, enrollment, draft) if draft else [],
         "is_follow_up": drafting.is_follow_up(session, enrollment), "email_history": history,
         "mode": drafting.draft_mode(session, enrollment),
         "answered": drafting.already_answered(session, enrollment),
-        "reply_in_thread": drafting.draft_mode(session, enrollment) == "follow_up" and mailbox.can_open_replies(campaign)
+        "reply_in_thread": drafting.draft_mode(session, enrollment) == "follow_up" and mailbox.can_open_replies(session, enrollment)
                            and drafting.thread_original_id(session, enrollment) is not None,
         # After a reply the conversation continues in Outlook: Claude only writes first emails and follow-ups.
         "in_conversation": stage.system_role in pipeline.CONVERSATION_ROLES, "stage": stage,
@@ -140,7 +140,7 @@ def save_draft(message_id: int, session: SessionDep, subject: Annotated[str | No
 
 def _box(session: Session, enrollment: Enrollment) -> dict:
     """The mailbox this contact's campaign works from."""
-    return mailbox.for_campaign(session.get(Campaign, enrollment.campaign_id))
+    return mailbox.for_contact(session, enrollment)
 
 
 def _keep_open(box: dict) -> str:

@@ -301,6 +301,16 @@ def latest_received_id(session: Session, enrollment: Enrollment) -> str | None:
     return latest.external_id.split(":", 1)[1].rsplit("|", 1)[0]
 
 
+def conversation_email(session: Session, enrollment: Enrollment) -> tuple[str, str] | None:
+    """The email a draft for them would answer or follow up on: ("in" or "out", its Message-ID)."""
+    mode = draft_mode(session, enrollment)
+    if mode == "reply":
+        original = latest_received_id(session, enrollment)
+        return ("in", original) if original else None
+    original = thread_original_id(session, enrollment) if mode == "follow_up" else None
+    return ("out", original) if original else None
+
+
 def thread_original_id(session: Session, enrollment: Enrollment) -> str | None:
     """Internet Message-ID of your latest email to them (recorded by Outlook sync), to reply to it in Outlook."""
     latest = session.exec(

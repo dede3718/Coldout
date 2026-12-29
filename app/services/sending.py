@@ -55,6 +55,12 @@ def can_send(campaign: Campaign | None = None) -> bool:
     return bool(settings["enabled"] and settings["address"])
 
 
+def can_send_to(session: Session, enrollment: Enrollment) -> bool:
+    """The same for one contact: a conversation stays on its address (see mail_sync.contact_settings)."""
+    settings = mail_sync.contact_settings(session, enrollment)
+    return bool(settings["enabled"] and settings["address"])
+
+
 # ---- Approving -------------------------------------------------------------------------------------
 
 def entry(session: Session, message_id: int) -> Outgoing | None:
@@ -111,10 +117,14 @@ def approve_all(session: Session, campaign_id: int) -> int:
 
 # ---- Sending and undoing -----------------------------------------------------------------------------
 
-def check_ready(session: Session, campaign_id: int) -> dict:
-    """The settings of the address this campaign sends from, if that works right now."""
+def check_ready(session: Session, campaign_id: int, enrollment: Enrollment | None = None) -> dict:
+    """The settings of the address this campaign sends from (to this contact), if that works right now."""
     campaign = session.get(Campaign, campaign_id)
-    settings = mail_sync.campaign_settings(campaign)
+    usual = mail_sync.campaign_settings(campaign)
+    settings = mail_sync.contact_settings(session, enrollment) if enrollment else usual
+    if settings["address"] != usual["address"] and not settings["enabled"]:
+        raise SendError(f"Your conversation with them is on {settings['address']}, which isn't connected any more. "
+                        "Connect it again in Settings to continue it.")
     if campaign.send_from and not settings["enabled"]:
         raise SendError(f"{campaign.send_from} isn't connected any more. Connect it again in Settings, or choose "
                         "another address for this campaign.")
@@ -125,9 +135,26 @@ def check_ready(session: Session, campaign_id: int) -> dict:
     return settings
 
 
+def _senders(session: Session, campaign_id: int, enrollment_ids: list[int]) -> dict[int, dict | SendError]:
+    """Per contact, the settings of the address their email goes out from, or why it can't. Raises SendError if
+    none of them can."""
+    if not enrollment_ids:
+        check_ready(session, campaign_id)
+    found = {}
+    for enrollment_id in enrollment_ids:
+        try:
+            found[enrollment_id] = check_ready(session, campaign_id, session.get(Enrollment, enrollment_id))
+        except SendError as e:
+            found[enrollment_id] = e
+    if found and all(isinstance(f, SendError) for f in found.values()):
+        raise next(iter(found.values()))
+    return found
+
+
 def send_all(session: Session, campaign_id: int, now: datetime | None = None) -> tuple[int, int]:
     """One press for every draft. Returns (how many go out, how many were left out)."""
-    check_ready(session, campaign_id)  # before approving anything
+    drafts = draft_jobs.drafts_to_review(session, campaign_id)
+    _senders(session, campaign_id, [d.enrollment_id for d in drafts])  # before approving anything
     left_out = approve_all(session, campaign_id)
     return send_approved(session, campaign_id, now), left_out
 
@@ -135,7 +162,8 @@ def send_all(session: Session, campaign_id: int, now: datetime | None = None) ->
 def send_one(session: Session, message: Message, now: datetime | None = None) -> Outgoing:
     """Send just this draft, after the usual time to undo. It joins the emails already on their way in this
     campaign, so they're counted together. Raises SendError, and it stays a draft, if it can't go out."""
-    settings = check_ready(session, session.get(Enrollment, message.enrollment_id).campaign_id)
+    enrollment = session.get(Enrollment, message.enrollment_id)
+    settings = check_ready(session, enrollment.campaign_id, enrollment)
     _check_brackets(message)
     now = now or utcnow()
     row = approve(session, message)
@@ -151,12 +179,20 @@ def send_one(session: Session, message: Message, now: datetime | None = None) ->
 
 
 def send_approved(session: Session, campaign_id: int, now: datetime | None = None) -> int:
-    """Start the undo time for every approved email in this campaign. Returns how many."""
-    settings = check_ready(session, campaign_id)
+    """Start the undo time for every approved email in this campaign. Returns how many. Those whose address isn't
+    connected stay ready to send, with the reason shown."""
     now = now or utcnow()
-    count = session.execute(update(Outgoing).where(Outgoing.campaign_id == campaign_id, Outgoing.status == "approved").values(
-        status="scheduled", batch=now.isoformat(), send_after=now + UNDO_TIME, error="",
-        sender=settings["address"], updated_at=now)).rowcount
+    rows = session.exec(select(Outgoing).where(Outgoing.campaign_id == campaign_id, Outgoing.status == "approved")).all()
+    senders = _senders(session, campaign_id, [r.enrollment_id for r in rows])
+    count = 0
+    for row in rows:
+        settings = senders[row.enrollment_id]
+        values = ({"error": str(settings)} if isinstance(settings, SendError) else
+                  {"status": "scheduled", "batch": now.isoformat(), "send_after": now + UNDO_TIME, "error": "",
+                   "sender": settings["address"]})
+        changed = session.execute(update(Outgoing).where(Outgoing.id == row.id, Outgoing.status == "approved").values(
+            updated_at=now, **values)).rowcount
+        count += changed if "status" in values else 0
     session.commit()
     mail_sync.nudge(force=True)  # look for replies before anything goes out
     _wake.set()
@@ -228,6 +264,7 @@ class View:
     total: int = 0         # in the latest batch
     seconds: int = 0       # left to undo
     error: str = ""
+    senders: list[str] = field(default_factory=list)  # in the latest batch
     problems: list[tuple[Outgoing, str]] = field(default_factory=list)
     waiting: list[tuple[Outgoing, str, Message]] = field(default_factory=list)
 
@@ -257,6 +294,7 @@ def view(session: Session, campaign_id: int, now: datetime | None = None) -> Vie
         elif row.status == "sending":
             out.sending += 1
         if latest and row.batch == latest and row.status != "approved":
+            out.senders = sorted({*out.senders, row.sender})
             out.total += 1
             out.sent += row.status == "sent"
     out.seconds = max(0, out.seconds)
@@ -303,16 +341,18 @@ def _problem_with(session: Session, row: Outgoing) -> str | None:
         return "They wrote to you since you approved this."
     if session.get(Stage, enrollment.stage_id).system_role == "lost" or not drafting.draft_fits(session, enrollment, message):
         return "Something changed with them since you approved this."
+    if (drafting.conversation_email(session, enrollment) is not None
+            and mail_sync.contact_settings(session, enrollment)["address"] != row.sender):
+        return "Your conversation with them moved to another of your addresses since you approved this."
     return None
 
 
 def _email(session: Session, row: Outgoing) -> Email:
     message = session.get(Message, row.message_id)
     enrollment = session.get(Enrollment, row.enrollment_id)
-    mode = drafting.draft_mode(session, enrollment)
-    original = (drafting.latest_received_id(session, enrollment) if mode == "reply"
-                else drafting.thread_original_id(session, enrollment) if mode == "follow_up" else None)
-    return Email(row.recipient, message.subject, message.body, original, mode == "reply", row.sender)
+    direction, original = drafting.conversation_email(session, enrollment) or (None, None)
+    answers_them = drafting.draft_mode(session, enrollment) == "reply"
+    return Email(row.recipient, message.subject, message.body, original, answers_them, row.sender)
 
 
 def _finish(session: Session, row: Outgoing, status: str, error: str = "") -> None:

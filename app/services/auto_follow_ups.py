@@ -45,6 +45,7 @@ def ready(session: Session, campaign: Campaign) -> int:
     """How many of those would really get one: their next follow-up is written and has no part for Claude."""
     texts = [email_texts.split_subject(t)[1] for t in email_texts.read(campaign).follow_ups]
     return sum(1 for e in due(session, campaign) if e.follow_up_count < len(texts)
+               and sending.can_send_to(session, e)
                and not email_texts.fill(texts[e.follow_up_count], drafting._bracket_values(session, e))[1])
 
 
@@ -60,6 +61,13 @@ def _untouched(session: Session, enrollment: Enrollment) -> bool:
     return not any(m.status in ("draft", "approved") and (m.archived_at is None or m.created_at > last) for m in messages)
 
 
+def _usable(settings: dict, now: datetime) -> bool:
+    """This address is connected, works, and was checked for replies just now."""
+    checked = datetime.fromisoformat(settings["last_sync"]) if settings["last_sync"] else None
+    return bool(settings["enabled"] and settings["address"] and not settings["needs_sign_in"]
+                and not settings["last_error"] and checked is not None and checked >= now - RECENT)
+
+
 def run(session: Session, now: datetime | None = None) -> int:
     """Write and schedule every follow-up that is due. Returns how many."""
     now = now or utcnow()
@@ -67,12 +75,10 @@ def run(session: Session, now: datetime | None = None) -> int:
         return 0
     count = 0
     for campaign in session.exec(select(Campaign).where(Campaign.auto_follow_up, Campaign.archived_at.is_(None))).all():
-        settings = mail_sync.campaign_settings(campaign)
-        checked = datetime.fromisoformat(settings["last_sync"]) if settings["last_sync"] else None
-        if (not sending.can_send(campaign) or settings["needs_sign_in"] or settings["last_error"] or checked is None
-                or checked < now - RECENT):
-            continue
         for enrollment in due(session, campaign, now):
+            settings = mail_sync.contact_settings(session, enrollment)
+            if not _usable(settings, now):
+                continue
             try:
                 message = drafting.generate_draft(session, enrollment, _NoClaude())
             except DraftError:
