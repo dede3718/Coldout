@@ -41,7 +41,7 @@ from sqlmodel import Session, select  # noqa: E402
 
 from app.db import make_engine, run_migrations  # noqa: E402
 from app.main import create_app  # noqa: E402
-from app.models import Contact, Enrollment, Judgment, Meeting, Message, Referral, utcnow  # noqa: E402
+from app.models import Campaign, Contact, Enrollment, Judgment, Meeting, Message, Referral, utcnow  # noqa: E402
 from app.services import campaigns, contacts, drafting, email_texts, mail_sync, pipeline, referrals  # noqa: E402
 from app.services.contacts import ContactForm  # noqa: E402
 from app.services.drafting import DraftResult  # noqa: E402
@@ -49,6 +49,7 @@ from app.services.mailbox import SIGN_INS  # noqa: E402
 from app.services.outlook import SentEmail  # noqa: E402
 
 ADDRESS = "alex.martin@studio.example"
+SECOND = "alex.martin@gmail.example"
 ROLES = ["new", "contacted", "follow_up", "replied", "your_turn", "their_turn", "agreed", "meeting", "won", "lost"]
 # name | role | company | step (index in ROLES) | days since the last email | what they wrote
 COFFEE = """
@@ -291,6 +292,10 @@ def main():
         time.sleep = writer_sleep
     mail_sync.save_settings({"enabled": True, "provider": "outlook", "address": ADDRESS, "accounts": [ADDRESS],
                              "last_sync": utcnow().isoformat()})
+    with Session(engine) as session:
+        mail_sync.use_account(session, "google", SECOND)
+        session.get(Campaign, 1).send_from = SECOND
+        session.commit()
     for provider, account in SIGN_INS.items():
         pretend_sign_in(account, provider)
     app = create_app(engine, migrate=False, background=True, mail_source_factory=Mailbox(), draft_writer=Claude(),

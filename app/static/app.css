@@ -314,6 +314,10 @@ body.is-dragging .stage-tab { box-shadow: inset 0 0 0 1px #ffffff70; border-radi
 .set-row > summary:hover .set-change { text-decoration: underline; text-underline-offset: .2em; }
 .set-row[open] .set-change { visibility: hidden; }
 .set-body { display: grid; gap: 14px; padding: 0 0 22px 190px; }
+.accounts { list-style: none; margin: 0; padding: 0; display: grid; }
+.accounts li { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.accounts li > div:first-child { flex: 1 1 210px; min-width: 0; }
+.accounts li .muted { display: block; }
 .set-inline { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
 .set-inline > span { align-self: center; }
 .set-inline .field { flex: 1 1 220px; margin: 0; }

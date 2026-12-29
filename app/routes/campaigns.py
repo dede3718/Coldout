@@ -125,7 +125,7 @@ async def campaign_update(campaign_id: int, request: Request, session: SessionDe
     if (invalid := _save(request, session, campaign, form)) is not None:
         return invalid
     message = "Settings saved."
-    if campaign.auto_follow_up and sending.can_send() and (n := auto_follow_ups.ready(session, campaign)):
+    if campaign.auto_follow_up and sending.can_send(campaign) and (n := auto_follow_ups.ready(session, campaign)):
         message = f"Settings saved. {n} follow-up{'s go' if n != 1 else ' goes'} out in a few minutes."
     return redirect(f"/campaigns/{campaign_id}/settings", message)
 
@@ -200,7 +200,7 @@ def _stage_ctx(session: Session, campaign: Campaign) -> dict:
             "counts": svc.stage_counts(session, campaign.id), "role_labels": svc.ROLE_LABELS,
             "stage_offers": svc.stages_to_add(session, campaign.id),
             "no_brackets": _no_brackets(campaign),
-            "can_send": sending.can_send(), "due_now": auto_follow_ups.ready(session, campaign),
+            "can_send": sending.can_send(campaign), "due_now": auto_follow_ups.ready(session, campaign),
             "has_samples": bool(email_texts.read(campaign).samples)}
 
 

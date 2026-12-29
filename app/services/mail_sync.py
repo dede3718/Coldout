@@ -361,7 +361,7 @@ def _ask_jev(session: Session, enrollment: Enrollment, subject: str, body: str, 
     earlier = ({"subject": last_sent.subject, **({"text": last_sent.body[:1500]} if last_sent.body else {})}
                if last_sent else None)
     contact = session.get(Contact, enrollment.contact_id)
-    own = {a.lower() for a in load_settings()["accounts"]}
+    own = {a.lower() for box in connected() for a in (box["address"], *box["accounts"])}
     candidates = referrals.candidate_emails(body, exclude=own | {(contact.email or "").lower()})
     names = referrals.candidate_names(body, exclude=[f"{contact.first_name} {contact.last_name}",
                                                      drafting.load_profile()["sender_name"]])
