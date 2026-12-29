@@ -411,7 +411,7 @@ def test_a_conversation_waits_when_its_address_is_disconnected(client, session, 
         sending.send_one(session, first)
     assert first.status == "draft"
     assert sending.send_all(session, campaign.id, now)[0] == 2, "the new contacts still go out"
-    assert statuses(session) == ["approved", "scheduled", "scheduled"]
+    assert sorted(statuses(session)) == ["approved", "scheduled", "scheduled"]
     sending.stop(session, campaign.id)
     session.expire_all()
     assert ME in client.get(f"/campaigns/{campaign.id}/sending").text
