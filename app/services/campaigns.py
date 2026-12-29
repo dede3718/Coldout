@@ -89,6 +89,7 @@ class CampaignForm:
     follow_up_days: str = "5"
     max_follow_ups: str = "2"
     auto_follow_up: str = ""  # "1" when switched on
+    send_from: str = ""  # one of the connected addresses; "" = the default one
     model: str = MODEL_CHOICES[0][0]
     booking_link: str = ""
     subject: str = ""
@@ -104,6 +105,7 @@ class CampaignForm:
             follow_up_days=str(c.follow_up_days),
             max_follow_ups=str(c.max_follow_ups),
             auto_follow_up="1" if c.auto_follow_up else "",
+            send_from=c.send_from,
             subject=texts.subject, first_email=texts.first,
             follow_ups=email_texts.SEPARATOR.join(texts.follow_ups),
         )
@@ -111,9 +113,11 @@ class CampaignForm:
         form.the_ask = "\n\n".join(t.strip() for t in (c.about_me, c.the_ask, c.why_them) if t.strip())
         return form
 
-    def validate(self) -> dict:
-        """Return clean values or raise ValidationError."""
+    def validate(self, addresses: set[str] | None = None) -> dict:
+        """Return clean values or raise ValidationError. addresses: what this campaign may send from."""
         errors: dict[str, str] = {}
+        if addresses is not None and self.send_from not in addresses:
+            errors["send_from"] = "Choose one of your connected addresses."
         clean = {f: (getattr(self, f) or "").strip() for f in (*CAMPAIGN_TEXT_FIELDS, *EMAIL_FIELDS)}
         if not clean["name"]:
             errors["name"] = "Give the campaign a name."
@@ -144,6 +148,7 @@ class CampaignForm:
             self.errors = errors
             raise ValidationError(errors)
         clean["auto_follow_up"] = bool(self.auto_follow_up)
+        clean["send_from"] = self.send_from
         clean["about_me"] = clean["why_them"] = ""  # now part of the_ask, see from_campaign
         return clean
 

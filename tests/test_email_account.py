@@ -565,3 +565,45 @@ def test_open_pages_hear_about_new_emails(monkeypatch):
         await page.aclose()
         return first
     assert asyncio.run(listen()).startswith("event: synced\n")
+
+
+# ---- "Send from" on a campaign's pages --------------------------------------------------------------------
+
+def save(client, campaign, **data):
+    return client.post(f"/campaigns/{campaign.id}/settings", data={"name": campaign.name, **data})
+
+
+def test_send_from_is_only_asked_with_two_addresses(client, session, campaign):
+    mail_sync.use_account(session, "outlook", A)
+    for page in ("/campaigns/new", f"/campaigns/{campaign.id}/settings"):
+        assert 'name="send_from"' not in client.get(page).text
+    two(session, campaign)
+    for page in ("/campaigns/new", f"/campaigns/{campaign.id}/settings"):
+        assert f'<option value="{A}" selected>' in client.get(page).text
+
+
+def test_choosing_the_address_of_a_campaign(client, session, campaign):
+    two(session, campaign)
+    client.post("/campaigns", data={"name": "From B", "send_from": B})
+    new = session.exec(select(Campaign).where(Campaign.name == "From B")).one()
+    assert mailbox.for_campaign(new)["address"] == B
+    save(client, campaign, send_from=B)
+    session.refresh(campaign)
+    assert campaign.send_from == B
+    refused = save(client, campaign, send_from="someone@else.example")
+    session.refresh(campaign)
+    assert refused.status_code == 422 and "one of your connected addresses" in refused.text and campaign.send_from == B
+
+
+def test_a_disconnected_sender_stays_until_you_choose_another(client, session, campaign):
+    two(session, campaign)
+    mailbox.disconnect(session, A)
+    session.refresh(campaign)
+    html = client.get(f"/campaigns/{campaign.id}/settings").text
+    assert f'<option value="{A}" selected>{A} (not connected)' in html and "nothing is sent" in html
+    save(client, campaign, send_from=A)
+    session.refresh(campaign)
+    assert campaign.send_from == A
+    save(client, campaign, send_from=B)
+    session.refresh(campaign)
+    assert campaign.send_from == B and sending.can_send(campaign)

@@ -9,6 +9,20 @@
         {{ field_error(form, 'name') }}
       </div>
 {% endmacro %}
+{% macro send_from() %}
+      {% if senders | length > 1 %}
+      <div class="field">
+        <label for="send_from">Send from</label>
+        <select id="send_from" name="send_from" {% if form.errors.send_from %}aria-invalid="true" aria-describedby="send_from-error"{% endif %}>
+          {% for a in senders %}
+          <option value="{{ a.address }}" {% if a.address == (form.send_from or sender.address) %}selected{% endif %}>{{ a.address or "Not chosen yet" }}{% if a.address and not a.connected %} (not connected){% endif %}</option>
+          {% endfor %}
+        </select>
+        {% if sender.address and not sender.connected %}<p class="hint">{{ sender.address }} isn't connected any more, so nothing is sent. Choose another address, or connect it again in <a href="/settings">Settings</a>.</p>{% endif %}
+        {{ field_error(form, 'send_from') }}
+      </div>
+      {% endif %}
+{% endmacro %}
 {% macro description(label, rows, hint) %}
       <div class="field">
         <label for="the_ask">{{ label }}{% if campaign %} <span class="muted">(optional)</span>{% endif %}</label>
@@ -42,6 +56,7 @@
     <button type="submit" hidden></button>{# Enter in a field saves: browsers press the first button of a form #}
     {% if form.errors %}<div class="form-alert" role="alert">Please fix the highlighted fields.</div>{% endif %}
     {{ name() }}
+    {{ send_from() }}
     {% set by_claude = form.the_ask and not form.first_email %}
     <h2 id="email-title">First email</h2>
     <div class="seg" role="radiogroup" aria-labelledby="email-title">
@@ -103,6 +118,7 @@
         <button class="btn" type="submit" formaction="/campaigns/{{ campaign.id }}/add-brackets">Add them for me</button>
       </div>
       {% endif %}
+      {{ send_from() }}
       {{ first_email(14) }}
       <div class="field">
         <label for="follow_ups">Follow-ups</label>
@@ -127,8 +143,8 @@
         <label class="check"><input type="checkbox" name="auto_follow_up" value="1" aria-describedby="auto-hint" {% if form.auto_follow_up %}checked{% endif %}> Send follow-ups automatically when there is no reply</label>
         <div id="auto-hint">
           <p class="hint">Contacts get your follow-up text as it is, with their details filled in. If a part needs Claude, or there is no text yet, nothing is sent and the contact stays marked as due.</p>
-          {% if not can_send %}<p class="hint">Nothing is sent until you connect an email account in <a href="/settings">Settings</a>.</p>
-          {% elif due_now and not campaign.auto_follow_up %}<p class="hint"><strong>{{ due_now }} contact{{ "s" if due_now != 1 }} would get one as soon as you save.</strong></p>{% endif %}
+          {% if not can_send and senders | length < 2 %}<p class="hint">Nothing is sent until you connect an email account in <a href="/settings">Settings</a>.</p>
+          {% elif can_send and due_now and not campaign.auto_follow_up %}<p class="hint"><strong>{{ due_now }} contact{{ "s" if due_now != 1 }} would get one as soon as you save.</strong></p>{% endif %}
         </div>
       </div>
     </section>
