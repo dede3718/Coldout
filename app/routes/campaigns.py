@@ -6,7 +6,7 @@ from sqlmodel import Session
 
 from app.db import get_session
 from app.models import Campaign, Stage
-from app.services import auto_follow_ups, drafting, email_texts, inbox, sending
+from app.services import auto_follow_ups, drafting, email_texts, inbox, mailbox, sending
 from app.services import campaigns as svc
 from app.services import pipeline
 from app.services.campaigns import CampaignForm, ValidationError
@@ -72,10 +72,25 @@ def _template_choices(session: Session) -> list[dict]:
     return choices
 
 
+def _senders(campaign: Campaign | None = None) -> dict:
+    """What "Send from" offers. An address that is no longer connected stays in the list while the campaign uses it,
+    so saving the page never changes the sender by itself."""
+    now = mailbox.for_campaign(campaign or Campaign(name=""))
+    choices = mailbox.connected()
+    if now["address"] not in {a["address"] for a in choices}:
+        choices.append(now)
+    return {"senders": choices, "sender": now}
+
+
+def _addresses(campaign: Campaign | None = None) -> set[str]:
+    """What may be saved: what the list offers, or no change at all."""
+    return {a["address"] for a in _senders(campaign)["senders"]} | {campaign.send_from if campaign else ""}
+
+
 def _new_form(request: Request, session: Session, form: CampaignForm, template: str, status_code: int = 200):
     return render(request, "campaigns/form.html", {
         "form": form, "campaign": None, "nav": "campaigns",
-        "templates": _template_choices(session), "chosen_template": template,
+        "templates": _template_choices(session), "chosen_template": template, **_senders(),
     }, status_code=status_code)
 
 
@@ -90,7 +105,7 @@ async def campaign_create(request: Request, session: SessionDep):
     form = _form_from_request(data, CampaignForm())
     template = str(data.get("template") or svc.DEFAULT_TEMPLATE)
     try:
-        values = form.validate()
+        values = form.validate(_addresses())
         svc.template_stages(session, template)  # unknown or deleted template -> error
     except ValidationError as e:
         form.errors = {**form.errors, **e.errors}
@@ -133,7 +148,7 @@ async def campaign_update(campaign_id: int, request: Request, session: SessionDe
 def _save(request: Request, session: Session, campaign: Campaign, form: CampaignForm):
     """Save the settings page; returns the page with the errors marked when something is wrong."""
     try:
-        values = form.validate()
+        values = form.validate(_addresses(campaign))
     except ValidationError:
         return render(request, "campaigns/form.html", {
             "form": form, "campaign": campaign, **_stage_ctx(session, campaign),
@@ -199,7 +214,7 @@ def _stage_ctx(session: Session, campaign: Campaign) -> dict:
     return {"stages": svc.get_stages(session, campaign.id),
             "counts": svc.stage_counts(session, campaign.id), "role_labels": svc.ROLE_LABELS,
             "stage_offers": svc.stages_to_add(session, campaign.id),
-            "no_brackets": _no_brackets(campaign),
+            "no_brackets": _no_brackets(campaign), **_senders(campaign),
             "can_send": sending.can_send(campaign), "due_now": auto_follow_ups.ready(session, campaign),
             "has_samples": bool(email_texts.read(campaign).samples)}
 
