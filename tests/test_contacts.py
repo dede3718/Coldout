@@ -132,7 +132,7 @@ def hx(response) -> str:
 
 
 def test_campaign_page_empty_state_then_list(client, session, campaign):
-    assert "Add the people you want to reach" in client.get(f"/campaigns/{campaign.id}").text
+    assert "Add contacts" in client.get(f"/campaigns/{campaign.id}").text
     add(session, campaign, first_name="Ana", company="Roaster", role="Buyer")
     page = client.get(f"/campaigns/{campaign.id}").text
     assert "Ana" in page and "Roaster" in page and "Buyer" in page and "No email" in page
@@ -250,7 +250,7 @@ def test_add_people_from_another_campaign(client, session, campaign):
     svc.move_stage(session, e_ana, svc.stage_for_role(session, old.id, "contacted").id)
     camp_svc.set_archived(session, old, True)
 
-    assert "Add from another campaign" in client.get(f"/campaigns/{campaign.id}").text
+    assert "Copy from another campaign" in client.get(f"/campaigns/{campaign.id}").text
     html = client.get(f"/campaigns/{campaign.id}/contacts/reuse").text
     assert "Old one (archived) (2)" in html  # archived campaigns count; Cy is already here
     assert f'value="{ana.id}"' in html and f'value="{bo.id}"' in html and f'value="{here.id}"' not in html
@@ -258,11 +258,11 @@ def test_add_people_from_another_campaign(client, session, campaign):
 
     r = client.post(f"/campaigns/{campaign.id}/contacts/reuse", data={"ids": [str(ana.id), str(bo.id)]})
     events = json.loads(hx(r))
-    assert events["toast"]["message"] == f"2 people added to “{campaign.name}” (To contact)."
+    assert events["toast"]["message"] == f"2 contacts added to “{campaign.name}” (To contact)."
     assert events["closeDrawer"] is True and events["contactsChanged"]
     names = lambda c: {row.name for row in svc.campaign_rows(session, c.id)}  # noqa: E731
     assert names(campaign) == {"Ana", "Bo", "Cy"} and names(old) == {"Ana", "Bo", "Cy"}
-    assert "Add from another campaign" not in client.get(f"/campaigns/{campaign.id}").text  # nobody left to add
+    assert "Copy from another campaign" not in client.get(f"/campaigns/{campaign.id}").text  # nobody left to add
 
     client.post(events["toast"]["action"]["url"])  # Undo
     session.expire_all()
@@ -283,9 +283,9 @@ def test_reuse_needs_a_selection_and_ignores_deleted_people(client, session, cam
     other = camp_svc.create_campaign(session, {"name": "Other"})
     gone, _ = add(session, other, first_name="Gone")
     client.post(f"/contacts/{gone.id}/archive")
-    assert "Everyone you have is already in this campaign" in client.get(f"/campaigns/{campaign.id}/contacts/reuse").text
+    assert "All your contacts are already in this campaign" in client.get(f"/campaigns/{campaign.id}/contacts/reuse").text
     for data in ({}, {"ids": "abc"}, {"ids": str(gone.id)}):
-        assert "Select at least one person." in hx(client.post(f"/campaigns/{campaign.id}/contacts/reuse", data=data))
+        assert "Select at least one contact." in hx(client.post(f"/campaigns/{campaign.id}/contacts/reuse", data=data))
 
 
 def test_the_old_all_contacts_address_leads_to_campaigns(client):
@@ -298,10 +298,10 @@ def test_table_page_search_and_rows_endpoint(client, session, campaign):
     add(session, campaign, first_name="Élise", company="Café SA")
     add(session, campaign, first_name="Bo", company="Other")
     page = client.get(f"/campaigns/{campaign.id}")
-    assert page.status_code == 200 and re.search(r'>Everyone</span>\s*<span class="go-count[^"]*">2<', page.text)
+    assert page.status_code == 200 and re.search(r'>All contacts</span>\s*<span class="go-count[^"]*">2<', page.text)
     rows = client.get(f"/campaigns/{campaign.id}/rows", params={"q": "cafe"}).text
     assert "Élise" in rows and "Bo" not in rows 
-    assert "No one here matches “zzz”" in client.get(f"/campaigns/{campaign.id}/rows", params={"q": "zzz"}).text
+    assert "No contacts match “zzz”" in client.get(f"/campaigns/{campaign.id}/rows", params={"q": "zzz"}).text
 
 
 # ---- Import flow over HTTP ----------------------------------------------------------------
@@ -318,8 +318,8 @@ def test_import_flow_end_to_end(client, session, campaign):
     map_url = r.headers["location"]
     token = map_url.rsplit("/", 1)[1]
     page = client.get(map_url).text
-    assert "Check the columns" in page and "Prénom" in page and "<strong>2</strong> new people" in page
-    assert "Import 2 people" in page and "skipped" not in page
+    assert "Map columns" in page and "Prénom" in page and "<strong>2</strong> new contacts" in page
+    assert "Import 2 contacts" in page and "skipped" not in page
 
     # Changing the mapping re-analyses: mapping email column to "ignore" still leaves names.
     form = {"col_0": "first_name", "col_1": "last_name", "col_2": "email", "col_3": "company",
@@ -363,10 +363,10 @@ def test_import_warns_about_people_contacted_in_another_campaign(client, session
 
     map_url = upload(client, campaign, b"Name,Email\nAna,ana@x.ch\nBo,bo@x.ch\nCy,cy@x.ch\n").headers["location"]
     page = client.get(map_url).text
-    assert "You already contacted 1 of these people in “Coffee”." in page and "Import 3 people" in page
+    assert "You already contacted 1 of these contacts in “Coffee”." in page and "Import 3 contacts" in page
     form = {"col_0": "full_name", "col_1": "email", "strategy": "fill", "skip_contacted": "1"}
     analysis = client.post(f"{map_url}/analyse", data=form).text
-    assert "Import 2 people" in analysis and "<strong>1</strong> row skipped" in analysis and "checked> Leave" in analysis
+    assert "Import 2 contacts" in analysis and "<strong>1</strong> row skipped" in analysis and "checked> Exclude" in analysis
 
     r = client.post(map_url, data=form)
     assert "Import done: 2 contacts added to the campaign, 1 new, 1 existing updated, 1 row skipped." in r.text

@@ -22,14 +22,14 @@
 <div class="set">
   <form class="set-row" method="post" action="/settings/profile" data-warn-unsaved>
     <label for="sender_name"><strong>Your name</strong></label>
-    <input id="sender_name" name="sender_name" type="text" value="{{ profile.sender_name }}" maxlength="100" autocomplete="name" placeholder="Claude signs your emails with it">
+    <input id="sender_name" name="sender_name" type="text" value="{{ profile.sender_name }}" maxlength="100" autocomplete="off" placeholder="Claude signs your emails with it">
     <button class="btn" type="submit">Save</button>
   </form>
 
   <div class="set-row">
     <strong id="look">Appearance</strong>
     <div class="seg" role="radiogroup" aria-labelledby="look">
-      {% for value, label in (("", "Like Windows"), ("light", "Light"), ("dark", "Dark")) %}
+      {% for value, label in (("", "System"), ("light", "Light"), ("dark", "Dark")) %}
       <label><input type="radio" name="theme" value="{{ value }}" data-theme-choice>{{ label }}</label>
       {% endfor %}
     </div>

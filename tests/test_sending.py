@@ -94,7 +94,7 @@ def test_review_approve_send_through_the_pages(client, session, campaign, three)
 
 def test_take_back_makes_it_a_draft_again(client, session, campaign, three):
     row = sending.approve(session, three[0])
-    assert "Approved, not sent yet" in client.get(f"/enrollments/{three[0].enrollment_id}/panel").text
+    assert "<h3>Approved</h3>" in client.get(f"/enrollments/{three[0].enrollment_id}/panel").text
     client.post(f"/campaigns/{campaign.id}/outgoing/{row.id}/take-back")
     session.expire_all()
     assert three[0].status == "draft" and statuses(session) == []
@@ -103,7 +103,7 @@ def test_take_back_makes_it_a_draft_again(client, session, campaign, three):
 def test_approve_from_the_panel_keeps_the_edits_and_sends_nothing(client, session, three):
     r = client.post(f"/messages/{three[0].id}/approve", data={"subject": "Hello Ana!", "body": "Edited"})
     session.expire_all()
-    assert "Approved, not sent yet" in r.text and "sendingChanged" in r.headers["HX-Trigger"]
+    assert "<h3>Approved</h3>" in r.text and "sendingChanged" in r.headers["HX-Trigger"]
     assert statuses(session) == ["approved"] and (three[0].subject, three[0].body) == ("Hello Ana!", "Edited")
 
 

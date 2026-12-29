@@ -1,5 +1,5 @@
 {% if contact.extra %}
-<h3>From your imports</h3>
+<h3>Custom fields</h3>
 <dl class="facts">
   {% for key, value in contact.extra.items() %}<div><dt>{{ key }}</dt><dd>{{ value }}</dd></div>{% endfor %}
 </dl>

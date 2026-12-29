@@ -29,7 +29,7 @@
         </select>
         <p class="hint">Moved here {{ enrollment.stage_entered_at | timeago }}.
           {% if status.contacted_at %}Last contacted {{ status.contacted_at | timeago }}{% if status.follow_ups %}, {{ status.follow_ups }} of {{ status.max_follow_ups }} follow-up{{ "s" if status.max_follow_ups != 1 }} sent{% endif %}.{% endif %}
-          {% if status.exhausted %}<strong>No reply after all follow-ups.</strong> You can move them on.{% endif %}
+          {% if status.exhausted %}<strong>No reply after all follow-ups.</strong>{% endif %}
         </p>
       </div>
       {% for who, en in referrals.referred_by %}
@@ -47,7 +47,7 @@
         <span class="muted">{{ ref.email or "no email address given" }}</span></p>
       <div class="actions">
         <button type="button" class="btn" hx-post="/referrals/{{ ref.id }}/add" hx-swap="none">Add as contact</button>
-        <button type="button" class="btn btn-ghost" hx-post="/referrals/{{ ref.id }}/dismiss" hx-swap="none">No</button>
+        <button type="button" class="btn btn-ghost" hx-post="/referrals/{{ ref.id }}/dismiss" hx-swap="none">Dismiss</button>
       </div>
     </div>
     {% endfor %}
@@ -77,7 +77,7 @@
       {% include "contacts/_extra.html" %}
     </details>
     <details class="fold">
-      <summary>History</summary>
+      <summary>Activity</summary>
       {% if other_campaigns %}
       <p>Also in {% for camp, st, en in other_campaigns %}<a href="/campaigns/{{ camp.id }}">{{ camp.name }}</a> ({{ st.name }}){{ ", " if not loop.last }}{% endfor %}.</p>
       {% endif %}

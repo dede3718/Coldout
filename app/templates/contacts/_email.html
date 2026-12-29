@@ -12,14 +12,14 @@
 {% set last = email_history[0] if email_history else none %}
 <section class="drawer-section email-section" id="email-section">
   {% if last and last.direction == "in" and last.body %}
-  <h3>Their last reply</h3>
+  <h3>Latest reply</h3>
   <p class="said">{{ last.body }}</p>
   {% if verdicts.get(last.id) %}<p class="hint">Jev: {{ verdicts[last.id].text }}</p>{% endif %}
   {% endif %}
 
   {% if not contact.email %}
   <h3>Email</h3>
-  <p class="muted">Add an email address under Contact details to write to them.</p>
+  <p class="muted">Add an email address in Contact details to email this contact.</p>
   {% elif in_conversation and not draft and mode != "reply" %}
   <h3>Email</h3>
   {% if answered %}
@@ -30,22 +30,22 @@
   <p>{% if mailbox().provider == "google" %}<a class="btn" target="_blank" rel="noopener" href="{{ gmail_compose_url(mailbox().address, contact.email) }}">New email in Gmail</a>
     {%- else %}<a class="btn" href="mailto:{{ contact.email }}">New email in Outlook</a>{% endif %}</p>
   {% elif outgoing %}
-  <h3>{{ {"approved": "Approved, not sent yet", "scheduled": "Going out in a moment", "sending": "Being sent now", "sent": "Sent", "held": "Held back", "unsure": "Coldout isn't sure this was sent"}[outgoing.status] }}</h3>
+  <h3>{{ {"approved": "Approved", "scheduled": "Scheduled", "sending": "Sending", "sent": "Sent", "held": "Not sent", "unsure": "Coldout isn't sure this was sent"}[outgoing.status] }}</h3>
   {% if outgoing.error %}<p>{{ outgoing.error }}</p>{% endif %}
   <div class="letter"><p class="letter-subject">{{ draft.subject }}</p><p class="letter-text">{{ draft.body }}</p></div>
   {% if outgoing.status in ("approved", "scheduled", "held") %}
   <div class="actions"><button type="button" class="btn" hx-post="/messages/{{ draft.id }}/take-back"
-          hx-target="#email-section" hx-swap="outerHTML">Take back and edit</button></div>
+          hx-target="#email-section" hx-swap="outerHTML">Move back to drafts</button></div>
   {% endif %}
   {% elif not has_api_key and not draft %}
   <h3>Email</h3>
-  <p class="muted">To let Claude draft emails, add your Anthropic API key in <a href="/settings">Settings</a>.</p>
+  <p class="muted">To draft emails with Claude, add your Anthropic API key in <a href="/settings">Settings</a>.</p>
   {% elif not draft %}
-  <h3>{{ "Your answer" if mode == "reply" else ("Follow-up" if is_follow_up else "First email") }}</h3>
-  {{ say("What should it say?", "Yes to Thursday 10:00, and the report is anonymous" if mode == "reply" else ("Offer written answers instead of a call" if is_follow_up else "Mention their new plant"),
+  <h3>{{ "Your reply" if mode == "reply" else ("Follow-up" if is_follow_up else "First email") }}</h3>
+  {{ say("Instructions for Claude", "Yes to Thursday 10:00, and the report is anonymous" if mode == "reply" else ("Offer written answers instead of a call" if is_follow_up else "Mention their new plant"),
          "Draft reply" if mode == "reply" else ("Draft follow-up" if is_follow_up else "Draft email"), "Claude is writing") }}
   {% else %}
-  <div class="section-head"><h3>{{ "Your answer" if mode == "reply" else ("Follow-up draft" if is_follow_up else "Draft") }}</h3>
+  <div class="section-head"><h3>{{ "Your reply" if mode == "reply" else ("Follow-up draft" if is_follow_up else "Draft") }}</h3>
     <span class="muted" id="draft-save-state" aria-live="polite">{% if draft.status == "approved" %}Opened, waiting for it to be sent{% endif %}</span></div>
   <form class="letter" id="draft-form" hx-post="/messages/{{ draft.id }}/save"
         hx-trigger="input delay:700ms, change" hx-target="#draft-save-state" hx-swap="innerHTML" hx-sync="this:replace">
@@ -82,20 +82,20 @@
   {% endif %}
   {% if not in_conversation or mode == "reply" %}
   <details class="rewrite" {% if instruction %}open{% endif %}><summary>Rewrite with Claude</summary>
-    {{ say("What should change?", "Shorter, and I'm flexible on dates", "Rewrite", "Claude is writing", quiet=True) }}
+    {{ say("Instructions for Claude", "Shorter, and I'm flexible on dates", "Rewrite", "Claude is writing", quiet=True) }}
   </details>
   {% endif %}
   {% endif %}
 
   {% if email_history %}
-  <details class="fold"><summary>Emails so far ({{ email_history | length }})</summary>
+  <details class="fold"><summary>Email history ({{ email_history | length }})</summary>
   <ul class="plain-list">
     {% for m in email_history %}
     <li>
-      {% if m.body %}<details class="past"><summary><span>{{ "They wrote" if m.direction == 'in' else "You wrote" }}: {{ m.subject or "(no subject)" }}</span> <span class="muted">{{ m.sent_at | localtime('%d %b') }}</span></summary>
+      {% if m.body %}<details class="past"><summary><span>{{ "Received" if m.direction == 'in' else "Sent" }}: {{ m.subject or "(no subject)" }}</span> <span class="muted">{{ m.sent_at | localtime('%d %b') }}</span></summary>
         {% if verdicts.get(m.id) %}<p class="hint">Jev: {{ verdicts[m.id].text }}</p>{% endif %}
         <p class="said">{{ m.body }}</p></details>
-      {% else %}<span>{{ "They wrote" if m.direction == 'in' else "You wrote" }}: {{ m.subject or "(no subject)" }}</span> <span class="muted">{{ m.sent_at | localtime('%d %b') }}</span>{% endif %}
+      {% else %}<span>{{ "Received" if m.direction == 'in' else "Sent" }}: {{ m.subject or "(no subject)" }}</span> <span class="muted">{{ m.sent_at | localtime('%d %b') }}</span>{% endif %}
     </li>
     {% endfor %}
   </ul></details>

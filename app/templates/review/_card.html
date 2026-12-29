@@ -42,14 +42,14 @@
       <details class="rewrite"><summary>Rewrite with Claude</summary>
         <form class="say" hx-post="/campaigns/{{ campaign.id }}/review/{{ draft.id }}/rewrite" hx-target="#review-card" hx-swap="outerHTML"
               hx-disabled-elt="find button">
-          <label class="field"><span>What should change? <span class="muted">(optional)</span></span>
+          <label class="field"><span>Instructions for Claude <span class="muted">(optional)</span></span>
             <input type="text" name="instruction" maxlength="500" autocomplete="off" placeholder="Shorter, mention their certification"></label>
           <button class="btn" type="submit"><span class="when-idle">Rewrite</span><span class="when-busy">Claude is writing</span></button>
         </form>
       </details>
     </section>
     <aside aria-label="About {{ name }}">
-      {% if marks %}<p><mark>Highlighted</mark> words are only for {{ contact.first_name or name }}. The rest is the same for everyone.</p>{% endif %}
+      {% if marks %}<p><mark>Highlighted</mark> text is personalized for {{ contact.first_name or name }}. The rest is the same in every email.</p>{% endif %}
       <dl class="facts">
         <div><dt>Email</dt><dd>{{ contact.email }}</dd></div>
         <div><dt>Stage</dt><dd>{{ stage.name }}</dd></div>
@@ -63,15 +63,15 @@
   {% elif job and job.running %}
   <div class="empty-state">
     <h1>Claude is writing the first drafts</h1>
-    <p>{{ job.done + job.failed + job.skipped }} of {{ job.total }} done. They show up here by themselves.</p>
+    <p>{{ job.done + job.failed + job.skipped }} of {{ job.total }} done. They appear here as they're ready.</p>
   </div>
   {% else %}
   <div class="empty-state">
     <h1>{% if remaining %}You've reached the end{% else %}No drafts left to review{% endif %}</h1>
-    <p>{% if remaining %}{{ remaining }} skipped draft{{ "s" if remaining != 1 }} still waiting.{% elif can_send %}Approved emails go out when you press Send. You then have a minute to undo.{% else %}Send the ones you opened in {{ mailbox().app }}. Coldout notices, and moves people to “Contacted”.{% endif %}</p>
+    <p>{% if remaining %}{{ remaining }} skipped draft{{ "s" if remaining != 1 }} still waiting.{% elif can_send %}Approved emails go out when you press Send. You then have a minute to undo.{% else %}Send the ones you opened in {{ mailbox().app }}. Coldout notices, and moves the contacts to “Contacted”.{% endif %}</p>
     <div class="actions">
-      {% if remaining %}<a class="btn btn-primary" href="/campaigns/{{ campaign.id }}/review">Go through the skipped ones</a>{% endif %}
-      <a class="btn" href="/campaigns/{{ campaign.id }}">Back to the campaign</a>
+      {% if remaining %}<a class="btn btn-primary" href="/campaigns/{{ campaign.id }}/review">Review skipped drafts</a>{% endif %}
+      <a class="btn" href="/campaigns/{{ campaign.id }}">Back to campaign</a>
     </div>
   </div>
   {% endif %}

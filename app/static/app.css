@@ -320,6 +320,7 @@ body:has(> .signed-in) { background: var(--sheet); }
 .drawer-title { overflow-wrap: anywhere; }
 .drawer-links { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; }
 .drawer-scroll { flex: 1; overflow-y: auto; padding: 0 22px 40px; scrollbar-width: thin; }
+.drawer-foot { display: flex; gap: 8px; padding: 12px 22px; border-top: 1px solid var(--line); }
 .drawer-section { margin-bottom: 24px; }
 .drawer-section h3 { margin-bottom: 8px; }
 .drawer-section .said { margin-bottom: 4px; }

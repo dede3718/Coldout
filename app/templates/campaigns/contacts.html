@@ -11,15 +11,15 @@
 
 {% if not total %}
 <div class="empty-state" id="empty-campaign">
-  <h1>Add the people you want to reach</h1>
-  <p>They start in “{{ stages[0].name }}”. Claude can then draft an email for each of them.</p>
+  <h1>Add contacts</h1>
+  <p>New contacts start in “{{ stages[0].name }}”. Claude can then draft an email for each one.</p>
   <div class="actions">
-    <a class="btn btn-primary" href="/campaigns/{{ campaign.id }}/import">{{ icon('upload') }}Import a CSV</a>
+    <a class="btn btn-primary" href="/campaigns/{{ campaign.id }}/import">{{ icon('upload') }}Import CSV</a>
     <button type="button" class="btn" data-shortcut="a" hx-get="/campaigns/{{ campaign.id }}/contacts/new"
-            hx-target="#drawer-body" hx-swap="innerHTML">Add one person</button>
+            hx-target="#drawer-body" hx-swap="innerHTML">Add a contact</button>
     {% if can_reuse %}
     <button type="button" class="btn" hx-get="/campaigns/{{ campaign.id }}/contacts/reuse"
-            hx-target="#drawer-body" hx-swap="innerHTML">Add from another campaign</button>
+            hx-target="#drawer-body" hx-swap="innerHTML">Copy from another campaign</button>
     {% endif %}
   </div>
 </div>
@@ -31,12 +31,12 @@
   <div class="actions">
     {% include "contacts/_draft_all.html" %}
     <details class="menu" data-menu>
-      <summary class="btn">{{ icon('plus') }}Add people</summary>
+      <summary class="btn">{{ icon('plus') }}Add contacts</summary>
       <div class="menu-list" data-glide>
-        <a href="/campaigns/{{ campaign.id }}/import">Import a CSV</a>
-        <button type="button" data-shortcut="a" hx-get="/campaigns/{{ campaign.id }}/contacts/new" hx-target="#drawer-body" hx-swap="innerHTML">Add one person</button>
+        <a href="/campaigns/{{ campaign.id }}/import">Import CSV</a>
+        <button type="button" data-shortcut="a" hx-get="/campaigns/{{ campaign.id }}/contacts/new" hx-target="#drawer-body" hx-swap="innerHTML">Add a contact</button>
         {% if can_reuse %}
-        <button type="button" hx-get="/campaigns/{{ campaign.id }}/contacts/reuse" hx-target="#drawer-body" hx-swap="innerHTML">Add from another campaign</button>
+        <button type="button" hx-get="/campaigns/{{ campaign.id }}/contacts/reuse" hx-target="#drawer-body" hx-swap="innerHTML">Copy from another campaign</button>
         {% endif %}
       </div>
     </details>
@@ -57,7 +57,7 @@
       hx-trigger="input changed delay:250ms from:#q, change, submit" onsubmit="return false">
   <input type="hidden" name="stage" value="{{ stage_id or '' }}">
   <label class="search">{{ icon('search', 16) }}
-    <input id="q" name="q" type="search" value="{{ q }}" placeholder="Search people" aria-label="Search people"
+    <input id="q" name="q" type="search" value="{{ q }}" placeholder="Search contacts" aria-label="Search contacts"
            data-shortcut-focus="/" autocomplete="off"></label>
   {% include "contacts/_sort_select.html" %}
 </form>
@@ -66,11 +66,11 @@
   {% include "contacts/_rows.html" %}
 </div>
 
-<form class="bulk-bar" id="bulk-bar" hidden hx-post="/campaigns/{{ campaign.id }}/bulk" hx-swap="none" aria-label="Selected people">
+<form class="bulk-bar" id="bulk-bar" hidden hx-post="/campaigns/{{ campaign.id }}/bulk" hx-swap="none" aria-label="Selected contacts">
   <span class="bulk-count"><strong data-selected-count>0</strong> selected</span>
   <button class="btn btn-primary" type="button" data-bulk-draft data-max="50">Draft emails</button>
   <span class="bulk-move">
-    <select name="stage_id" aria-label="Stage to move the selected people to">
+    <select name="stage_id" aria-label="Stage to move the selected contacts to">
       {% for st in stages %}<option value="{{ st.id }}" {% if st.system_role == 'contacted' %}selected{% endif %}>{{ st.name }}</option>{% endfor %}
     </select>
     <button class="btn" type="submit" name="action" value="move">Move</button>

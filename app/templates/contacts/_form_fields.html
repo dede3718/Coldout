@@ -45,7 +45,7 @@
     <input id="cf-website" name="website" value="{{ form.website }}" placeholder="example.com" autocomplete="off">
   </div>
 </div>
-{% if shared_company %}<p class="hint">Sector and website are shared by everyone at this company.</p>{% endif %}
+{% if shared_company %}<p class="hint">Sector and website are shared by all contacts at this company.</p>{% endif %}
 <div class="field">
   <label for="cf-linkedin">LinkedIn</label>
   <input id="cf-linkedin" name="linkedin" value="{{ form.linkedin }}" placeholder="linkedin.com/in/…" autocomplete="off">
@@ -53,5 +53,5 @@
 <div class="field">
   <label for="cf-notes">Notes</label>
   <textarea id="cf-notes" name="notes" rows="3">{{ form.notes }}</textarea>
-  <p class="hint">Claude reads these when it writes to them.</p>
+  <p class="hint">Claude uses these notes when drafting.</p>
 </div>
