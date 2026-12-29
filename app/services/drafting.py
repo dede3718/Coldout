@@ -275,6 +275,14 @@ def _reply_prompt(session: Session, enrollment: Enrollment, campaign: Campaign, 
     return "\n\n".join(parts)
 
 
+def latest_received_id(session: Session, enrollment: Enrollment) -> str | None:
+    """Internet Message-ID of their latest email, to answer it in the same conversation."""
+    latest = _latest_reply(session, enrollment)
+    if latest is None or not (latest.external_id or "").startswith("in:"):
+        return None
+    return latest.external_id.split(":", 1)[1].rsplit("|", 1)[0]
+
+
 def thread_original_id(session: Session, enrollment: Enrollment) -> str | None:
     """Internet Message-ID of your latest email to them (recorded by Outlook sync), to reply to it in Outlook."""
     latest = session.exec(

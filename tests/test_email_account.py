@@ -260,7 +260,7 @@ def test_pages_say_gmail_when_working_from_gmail(signed_in, web, session, campai
     assert "Open in Gmail" in panel and "Outlook" not in panel
     assert 'data-gmail="sam@gmail.example"' in web.get("/campaigns").text
     review = web.get(f"/campaigns/{campaign.id}/review").text
-    assert "Open in Gmail" in review and "Outlook" not in review
+    assert "Approve &amp; next" in review and "Outlook" not in review
 
 
 # ---- Outlook: picking one of several addresses -----------------------------------------------------------

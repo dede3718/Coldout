@@ -11,6 +11,8 @@ from app.services import draft_jobs, mail_sync
 FIRST_PAGE_SECONDS = 120  # the browser can be slow to open right after the PC starts
 CLOSED_SECONDS = 10       # moving to another page also closes the connection for a moment
 
+also_busy = None  # set by the app: are emails you told it to send still going out?
+
 _pages = 0
 _idle = 0          # seconds in a row without a page
 _seen_page = False
@@ -43,8 +45,9 @@ def expect_page() -> None:
 
 
 def busy() -> bool:
-    """Work that must not be cut off: Claude writing drafts, or an email sync."""
-    return mail_sync.is_running() or any(job.running for job in list(draft_jobs._jobs.values()))
+    """Work that must not be cut off: Claude writing drafts, an email sync, or emails going out."""
+    return mail_sync.is_running() or any(job.running for job in list(draft_jobs._jobs.values())) \
+        or bool(also_busy and also_busy())
 
 
 def closed_after_one_more_second() -> bool:

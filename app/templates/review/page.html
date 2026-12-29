@@ -6,8 +6,9 @@
   <div>
     <a class="crumb" href="/campaigns/{{ campaign.id }}">{{ icon('arrow-left', 14) }} {{ campaign.name }}</a>
     <h1>Review drafts</h1>
-    <p class="muted">Check each email, edit what you like, then open it in {{ mailbox().app }} and send it there. Coldout never sends anything.</p>
+    <p class="muted">{% if can_send %}Check each email, edit what you like and approve it. Nothing goes out until you press Send at the end.{% else %}Check each email, edit what you like, then open it in {{ mailbox().app }} and send it there. To send them all from here, choose your <a href="/sync">email address</a> first.{% endif %}</p>
   </div>
 </header>
+<div id="sending-bar" hx-get="/campaigns/{{ campaign.id }}/sending" hx-trigger="load" hx-swap="outerHTML" hx-disinherit="*"></div>
 {% include "review/_card.html" %}
 {% endblock %}

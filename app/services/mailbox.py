@@ -48,6 +48,13 @@ def compose_reply(original_message_id: str | None, to: str, subject: str, body: 
     return outlook.open_reply_window(original_message_id, to, subject, body, account["address"])
 
 
+def send(email) -> None:
+    """Send one approved email (see sending.py) from the chosen address."""
+    account = current()
+    send_email = gmail.send_email if account["provider"] == "google" else outlook.send_email
+    send_email(email.to, email.subject, email.body, account["address"], email.original_id, email.answers_them)
+
+
 def sign_out() -> None:
     if current()["provider"] == "google":
         google_auth.forget()

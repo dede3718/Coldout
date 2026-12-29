@@ -35,6 +35,7 @@
 {% else %}
 
 {# Sticky: stays visible while scrolling a long list, so you can always drop a contact on a stage. #}
+<div id="sending-bar" hx-get="/campaigns/{{ campaign.id }}/sending" hx-trigger="load" hx-swap="outerHTML" hx-disinherit="*"></div>
 <div hx-get="/campaigns/{{ campaign.id }}/draft-job" hx-trigger="load" hx-swap="outerHTML" hx-disinherit="*"></div>
 {% include "contacts/_stage_tabs.html" %}
 

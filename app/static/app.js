@@ -18,11 +18,10 @@
   });
 
   // ---- Own window (Coldout.pyw) ----------------------------------------------------------
-  // Held open while this page is open; when the last one closes, Coldout stops.
-  const live = new EventSource("/presence");
   // Coldout checks your email by itself: show what it found, and check again when you come back to the window.
-  live.addEventListener("synced", () => document.body.dispatchEvent(new CustomEvent("contactsChanged")));
-  live.addEventListener("account", () => { if (location.pathname === "/sync") location.href = "/sync"; });
+  // (The page listens to /presence in base.html, which passes these events on.)
+  window.addEventListener("coldout:synced", () => document.body.dispatchEvent(new CustomEvent("contactsChanged")));
+  window.addEventListener("coldout:account", () => { if (location.pathname === "/sync") location.href = "/sync"; });
   const checkEmail = () => {
     if (document.visibilityState === "visible" && "syncing" in document.body.dataset) {
       fetch("/sync/nudge", { method: "POST" }).catch(() => { /* Coldout is closing */ });
@@ -30,6 +29,7 @@
   };
   window.addEventListener("focus", checkEmail);
   document.addEventListener("visibilitychange", checkEmail);
+
   // The window belongs to Edge: send links to websites to the default browser, where you're signed in.
   document.addEventListener("click", (e) => {
     const link = e.target.closest('a[target="_blank"]');
@@ -668,7 +668,7 @@
     });
   });
 
-  // Review screen: Ctrl+Enter = "Open in Outlook & next" (works while typing in the email).
+  // Review screen: Ctrl+Enter = "Approve & next" (or "Open in Outlook & next") (works while typing in the email).
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || !e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;  // held key: once only
     if (e.target.closest("#drawer")) return;  // typing in the side panel is not the review card

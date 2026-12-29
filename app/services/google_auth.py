@@ -20,7 +20,7 @@ from urllib.parse import urlencode
 import httpx
 
 from app.services import keys, settings_store
-from app.services.outlook import MailUnavailable
+from app.services.outlook import MailUnavailable, MaybeSent, RefusedEmail
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -28,8 +28,7 @@ REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
 
 READ_MAIL = "https://www.googleapis.com/auth/gmail.readonly"
-# Lets Coldout put a follow-up in the right conversation as a draft. Google words it as "manage drafts and
-# send emails"; Coldout only creates drafts.
+# Drafts, and sending the emails you approved. It can't change or delete other emails.
 WRITE_DRAFTS = "https://www.googleapis.com/auth/gmail.compose"
 READ_CALENDAR = "https://www.googleapis.com/auth/calendar.events.readonly"
 SCOPES = (READ_MAIL, WRITE_DRAFTS, READ_CALENDAR)
@@ -187,12 +186,15 @@ def _too_fast(answer: httpx.Response) -> bool:
     return answer.status_code == 429 or (answer.status_code == 403 and "ratelimit" in answer.text.lower())
 
 
-def request(client: httpx.Client, method: str, url: str, pause: float = 1.0, **kwargs) -> dict:
+def request(client: httpx.Client, method: str, url: str, pause: float = 1.0, sending: bool = False,
+            **kwargs) -> dict:
     """One signed-in request: renews access when needed, and waits and retries when Google asks to slow down."""
-    renew = False
+    renew = left = False  # left: the request itself is on its way to Google
     try:
         for attempt in range(4):
+            left = False
             token = _access_token(client, renew)
+            left = True
             answer = client.request(method, url, headers={"Authorization": f"Bearer {token}"}, **kwargs)
             if answer.status_code == 401 and not renew:
                 renew = True
@@ -205,7 +207,13 @@ def request(client: httpx.Client, method: str, url: str, pause: float = 1.0, **k
                 continue
             break
     except httpx.HTTPError as e:
+        if sending and left and not isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)):
+            raise MaybeSent("The connection broke while sending. Check your Sent folder in Gmail.") from e
         raise GoogleUnavailable("Couldn't reach Google. Check your internet connection.") from e
+    if sending and answer.status_code >= 500:
+        raise MaybeSent("Google had a problem while sending. Check your Sent folder in Gmail.")
+    if sending and answer.status_code == 400:
+        raise RefusedEmail("Gmail doesn't accept this email. Check the address.")
     if answer.status_code == 401:
         raise SignInNeeded("Google no longer lets Coldout in. Sign in again.")
     if answer.status_code == 404:

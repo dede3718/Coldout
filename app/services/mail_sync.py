@@ -217,6 +217,8 @@ def _record_message(session: Session, enrollment: Enrollment, direction: str, su
     if draft is not None:
         draft.status, draft.subject, draft.sent_at, draft.external_id = "sent", subject or draft.subject, at, key
         session.add(draft)
+        from app.services import sending  # it uses this module too
+        sending.seen_in_sent(session, draft)
         return draft
     message = Message(enrollment_id=enrollment.id, direction=direction,
                       status="sent" if direction == "out" else "received",
@@ -432,6 +434,11 @@ def _process(session: Session, contact: Contact, at: datetime, direction: str, e
         session.commit()
         return
     waiting, other, too_new = _candidates(session, contact, at, direction)
+    if direction == "out" and len(waiting) + len(other) > 1:
+        from app.services import sending
+        own = sending.campaign_of(session, contact, email.subject, at)
+        if own is not None:  # Coldout sent it, so it knows for which campaign
+            waiting, other = [own], []
     if len(waiting) == 1:
         enrollment, stage = waiting[0]
         outcome, record.action = APPLY[direction](

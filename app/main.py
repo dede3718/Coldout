@@ -14,7 +14,7 @@ from app import config, presence
 from app.config import BASE_DIR, DB_URL
 from app.db import make_engine, run_migrations
 from app.routes import campaigns, contacts, drafts, imports, inbox, review, sync
-from app.services import gmail, mail_sync, mailbox
+from app.services import gmail, mail_sync, mailbox, sending
 from app.services.drafting import ClaudeWriter
 from app.services.reply_sorting import JevSorter
 from app.services.outlook import OutlookComSource
@@ -30,7 +30,7 @@ def _hostname(host_header: str) -> str:
 
 def create_app(engine: Engine | None = None, migrate: bool = True, background: bool | None = None,
                mail_source_factory=None, draft_writer=None, compose=None, compose_reply=None,
-               reply_sorter=None, open_link=webbrowser.open) -> FastAPI:
+               reply_sorter=None, open_link=webbrowser.open, send_email=mailbox.send) -> FastAPI:
     background = migrate if background is None else background  # tests: no background threads
 
     source_factory = mail_source_factory or mailbox.open_source  # tests pass a fake mailbox
@@ -42,9 +42,12 @@ def create_app(engine: Engine | None = None, migrate: bool = True, background: b
             run_migrations(url)
         stop = (mail_sync.start_background(_app.state.engine, source_factory, sorter=_app.state.reply_sorter)
                 if background else None)
+        stop_sending = sending.start_background(_app.state.engine, send_email) if background else None
+        presence.also_busy = (lambda: sending.busy(_app.state.engine)) if background else None
         yield
         if stop is not None:
             stop.set()
+            stop_sending.set()
 
     app = FastAPI(title="Coldout", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.engine = engine or make_engine(DB_URL)

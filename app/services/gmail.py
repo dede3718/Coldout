@@ -16,7 +16,7 @@ from urllib.parse import quote, urlencode
 
 from app.services import google_auth
 from app.services.google_auth import GMAIL
-from app.services.outlook import CalendarMeeting, ReceivedEmail, SentEmail, is_auto_reply, reply_text
+from app.services.outlook import CalendarMeeting, ReceivedEmail, RefusedEmail, SentEmail, is_auto_reply, reply_text
 
 EVENTS = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 CONTACTS_PER_SEARCH = 30  # keeps the search text well below Gmail's limit
@@ -112,7 +112,7 @@ def body_text(message: dict) -> str:
 
 
 class GmailSource:
-    """Reads the Gmail account you signed in with. Never sends."""
+    """Reads the Gmail account you signed in with."""
 
     def __init__(self, address: str):
         self.address = address
@@ -222,7 +222,7 @@ def _event_time(value: dict | None) -> datetime | None:
     return datetime.fromisoformat(value["date"]).astimezone().astimezone(timezone.utc)  # all day: local midnight
 
 
-# ---- Opening emails in Gmail (you press Send there) -----------------------------------------------
+# ---- Opening and sending emails -----------------------------------------------
 
 def compose_url(address: str, to: str, subject: str = "", body: str = "") -> str:
     """A filled-in new email in Gmail, in the right account even if the browser is signed in to several."""
@@ -231,33 +231,57 @@ def compose_url(address: str, to: str, subject: str = "", body: str = "") -> str
     return "https://mail.google.com/mail/?" + urlencode(fields, quote_via=quote)
 
 
+def _find(client, message_id: str | None) -> dict:
+    """The email with this Message-ID in your Gmail, or {}."""
+    if not message_id:
+        return {}
+    found = google_auth.request(client, "GET", f"{GMAIL}/messages", params={
+        "q": f"rfc822msgid:{message_id.strip('<> ')}", "maxResults": 1}).get("messages", [])
+    return google_auth.request(client, "GET", f"{GMAIL}/messages/{found[0]['id']}", params={
+        "format": "metadata", "metadataHeaders": ["Subject", "References"]}) if found else {}
+
+
+def _build(address: str, to: str, subject: str, body: str, original_id: str | None, original: dict) -> dict:
+    """The email as Gmail wants it, in the conversation of the original if there is one."""
+    message = EmailMessage()
+    message["From"], message["To"] = address, to
+    out = {}
+    if original:
+        headers = _headers(original)
+        first_subject = headers.get("subject", "")
+        # Gmail only keeps an answer in the conversation when the subject stays the same.
+        subject = (first_subject if re.match(r"\s*re\s*:", first_subject, re.IGNORECASE)
+                   else f"Re: {first_subject}") if first_subject else subject
+        message["In-Reply-To"] = original_id
+        message["References"] = f"{headers.get('references', '')} {original_id}".strip()
+        out["threadId"] = original["threadId"]
+    message["Subject"] = " ".join(subject.split())
+    message.set_content(body)
+    return {**out, "raw": base64.urlsafe_b64encode(message.as_bytes()).decode()}
+
+
 def open_reply(address: str, original_message_id: str | None, to: str, subject: str, body: str,
                open_link=webbrowser.open) -> bool:
     """Put a follow-up as a draft in the conversation of your earlier email and open that conversation.
     Without an earlier email: a filled-in new email. Returns True if it is in the conversation. Never sends."""
-    original = {}
-    if original_message_id:
-        with google_auth.http() as client:
-            found = google_auth.request(client, "GET", f"{GMAIL}/messages", params={
-                "q": f"in:sent rfc822msgid:{original_message_id.strip('<> ')}", "maxResults": 1}).get("messages", [])
-            if found:
-                original = google_auth.request(client, "GET", f"{GMAIL}/messages/{found[0]['id']}", params={
-                    "format": "metadata", "metadataHeaders": ["Subject", "References"]})
-            if original:
-                headers = _headers(original)
-                first_subject = headers.get("subject", "")
-                draft = EmailMessage()
-                draft["From"], draft["To"] = address, to
-                # Gmail only keeps a reply in the conversation when the subject stays the same.
-                draft["Subject"] = (first_subject if re.match(r"\s*re\s*:", first_subject, re.IGNORECASE)
-                                    else f"Re: {first_subject}") if first_subject else subject
-                draft["In-Reply-To"] = original_message_id
-                draft["References"] = f"{headers.get('references', '')} {original_message_id}".strip()
-                draft.set_content(body)
-                google_auth.request(client, "POST", f"{GMAIL}/drafts", json={"message": {
-                    "threadId": original["threadId"], "raw": base64.urlsafe_b64encode(draft.as_bytes()).decode()}})
+    with google_auth.http() as client:
+        original = _find(client, original_message_id)
+        if original:
+            google_auth.request(client, "POST", f"{GMAIL}/drafts", json={
+                "message": _build(address, to, subject, body, original_message_id, original)})
     if not original:
         open_link(compose_url(address, to, subject, body))
         return False
     open_link(f"https://mail.google.com/mail/?authuser={quote(address)}#all/{original['threadId']}")
     return True
+
+
+def send_email(to: str, subject: str, body: str, address: str, original_id: str | None = None,
+               answers_them: bool = False) -> None:
+    """Send one approved email."""
+    with google_auth.http() as client:
+        original = _find(client, original_id)
+        if answers_them and not original:
+            raise RefusedEmail("Couldn't find their email in Gmail to answer it.")
+        google_auth.request(client, "POST", f"{GMAIL}/messages/send", sending=True,
+                            json=_build(address, to, subject, body, original_id, original))

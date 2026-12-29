@@ -19,6 +19,16 @@
     {% if mailbox().provider == "google" %}<a class="btn btn-secondary btn-small" target="_blank" rel="noopener" href="{{ gmail_compose_url(mailbox().address, contact.email) }}">✉ New email in Gmail</a>
     {% else %}<a class="btn btn-secondary btn-small" href="mailto:{{ contact.email }}">✉ New email in Outlook</a>{% endif %}
   </div>
+  {% elif outgoing %}
+  <div class="conversation-note">
+    <p><strong>{{ {"approved": "Approved, not sent yet.", "scheduled": "Going out in a moment.", "sending": "Being sent now.", "sent": "Sent.", "held": "Held back.", "unsure": "Coldout isn't sure this was sent."}[outgoing.status] }}</strong>
+      {{ outgoing.error }}</p>
+    <details><summary>{{ draft.subject }}</summary><pre class="email-body">{{ draft.body }}</pre></details>
+    {% if outgoing.status in ("approved", "scheduled", "held") %}
+    <button type="button" class="btn btn-secondary btn-small" hx-post="/messages/{{ draft.id }}/take-back"
+            hx-target="#email-section" hx-swap="outerHTML">Take back and edit</button>
+    {% endif %}
+  </div>
   {% elif not has_api_key and not draft %}
   <div class="callout callout-info">
     <p>To let Claude draft emails, add your Anthropic API key in <a href="/settings">Settings</a> (one-time setup).</p>
@@ -96,14 +106,14 @@
   </details>
   {% endif %}
   {% if mode == "reply" %}
-  <p class="hint">Coldout never sends anything. Copy the reply, click <strong>Reply</strong> on their email in {{ mailbox().app }} and paste it.
+  <p class="hint">Copy the reply, click <strong>Reply</strong> on their email in {{ mailbox().app }} and paste it.
     Once it's sent, they move to “Waiting on them”.</p>
   {% elif reply_in_thread %}
-  <p class="hint">Coldout never sends anything. “Open as reply” opens a reply to your last email to them in {{ mailbox().app }},
+  <p class="hint">“Open as reply” opens a reply to your last email to them in {{ mailbox().app }},
     so the follow-up stays in the same conversation. Check it and press
     Send there.</p>
   {% else %}
-  <p class="hint">Coldout never sends anything. “Open in {{ mailbox().app }}” fills in a new email for you to
+  <p class="hint">“Open in {{ mailbox().app }}” fills in a new email for you to
     check and send; once it's sent, the contact moves along.
     {% if mailbox().provider == "outlook" %}
     <button type="button" class="link-btn" hx-post="/messages/{{ draft.id }}/outlook" hx-include="#draft-form"

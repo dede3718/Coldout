@@ -1,0 +1,54 @@
+{# Approved emails: waiting for Send, on their way, or in need of an answer. #}
+<div id="sending-bar" hx-get="/campaigns/{{ campaign.id }}/sending" hx-swap="outerHTML" hx-disinherit="*"
+     hx-trigger="{{ 'every 1s' if outgoing.active else 'sendingChanged from:body' }}">
+  {% if outgoing.active %}
+  <div class="draft-banner" role="status">
+    {% if outgoing.seconds %}
+    <span>Sending <strong>{{ outgoing.scheduled }} email{{ "s" if outgoing.scheduled != 1 }}</strong> from {{ sender }} in {{ outgoing.seconds }} s</span>
+    <button type="button" class="btn btn-small btn-primary" hx-post="/campaigns/{{ campaign.id }}/send/stop" hx-target="#sending-bar" hx-swap="outerHTML">Undo</button>
+    {% else %}
+    <span class="spinner" aria-hidden="true"></span>
+    <span>Sending from {{ sender }}: <strong>{{ outgoing.sent }} of {{ outgoing.total }}</strong> sent. You can keep working.</span>
+    <button type="button" class="btn btn-small btn-secondary" hx-post="/campaigns/{{ campaign.id }}/send/stop" hx-target="#sending-bar" hx-swap="outerHTML">Stop</button>
+    {% endif %}
+  </div>
+  {% elif outgoing.approved %}
+  <div class="draft-banner" role="status">
+    <span><strong>{{ outgoing.approved }} email{{ "s" if outgoing.approved != 1 }}</strong> approved{% if to_review and on_review %}, {{ to_review }} left to review{% endif %}.</span>
+    <button type="button" class="btn btn-small {{ 'btn-secondary' if to_review and on_review else 'btn-primary' }}" hx-post="/campaigns/{{ campaign.id }}/send"
+            hx-target="#sending-bar" hx-swap="outerHTML" hx-disabled-elt="this" title="You then have a minute to undo">Send {{ outgoing.approved }} email{{ "s" if outgoing.approved != 1 }}</button>
+    {% if outgoing.error %}<span class="draft-problem">{{ outgoing.error }}</span>{% endif %}
+    <details class="outgoing-list">
+      <summary>Show them</summary>
+      <ul>
+        {% for row, name, message in outgoing.waiting %}
+        <li><span><strong>{{ name }}</strong> <span class="muted small">{{ message.subject }}</span></span>
+          <button type="button" class="link-btn small" hx-post="/campaigns/{{ campaign.id }}/outgoing/{{ row.id }}/take-back" hx-target="#sending-bar" hx-swap="outerHTML">Take back</button></li>
+        {% endfor %}
+      </ul>
+    </details>
+  </div>
+  {% elif outgoing.sent and on_review %}
+  <div class="draft-banner" role="status"><span><strong>{{ outgoing.sent }} email{{ "s" if outgoing.sent != 1 }} sent.</strong> People move to “Contacted” by themselves.</span></div>
+  {% endif %}
+  {% if outgoing.problems %}
+  <section class="panel outgoing-problems" role="alert">
+    <h2 class="panel-title">Not sent, please check</h2>
+    <ul class="review-list">
+      {% for row, name in outgoing.problems %}
+      <li>
+        <div><strong>{{ name }}</strong> <span class="small">{{ row.error }}</span></div>
+        <div class="review-actions">
+          {% if row.status == "unsure" %}
+          <button type="button" class="btn btn-small btn-secondary" hx-post="/campaigns/{{ campaign.id }}/outgoing/{{ row.id }}/was-sent" hx-target="#sending-bar" hx-swap="outerHTML">It's in my Sent folder</button>
+          <button type="button" class="btn btn-small btn-ghost" hx-post="/campaigns/{{ campaign.id }}/outgoing/{{ row.id }}/not-sent" hx-target="#sending-bar" hx-swap="outerHTML">It wasn't sent</button>
+          {% else %}
+          <button type="button" class="btn btn-small btn-secondary" hx-post="/campaigns/{{ campaign.id }}/outgoing/{{ row.id }}/take-back" hx-target="#sending-bar" hx-swap="outerHTML">Make it a draft again</button>
+          {% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</div>

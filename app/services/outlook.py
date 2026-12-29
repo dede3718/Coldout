@@ -137,6 +137,14 @@ class MailUnavailable(Exception):
     """The mailbox (Outlook or Gmail) can't be reached; the message is shown to the user."""
 
 
+class RefusedEmail(MailUnavailable):
+    """This one email can't be sent (e.g. an invalid address). It certainly wasn't sent; others may be fine."""
+
+
+class MaybeSent(MailUnavailable):
+    """The connection failed at the moment of sending: the email may or may not have left."""
+
+
 class OutlookUnavailable(MailUnavailable):
     """Classic Outlook can't be reached; the message is shown to the user."""
 
@@ -382,12 +390,12 @@ def _outlook_app():
     return app
 
 
-def find_sent(namespace, message_id: str):
-    """Your sent email with this Internet Message-ID, or None. DASL equality on a string is locale-independent."""
+def find_sent(namespace, message_id: str, kind: int = OL_FOLDER_SENT_MAIL):
+    """Your sent email (or received, with kind=OL_FOLDER_INBOX) with this Internet Message-ID, or None. DASL equality on a string is locale-independent."""
     query = '@SQL="%s" = \'%s\'' % (PR_INTERNET_MESSAGE_ID, message_id.replace("'", "''"))
     for store in namespace.Stores:
         try:
-            folder = store.GetDefaultFolder(OL_FOLDER_SENT_MAIL)
+            folder = store.GetDefaultFolder(kind)
         except Exception:
             continue
         found = folder.Items.Restrict(query)
@@ -415,6 +423,43 @@ def reply_in_outlook(app, original_message_id: str | None, to: str, subject: str
     mail.Display(False)  # shows the window; Outlook adds the signature and, for a reply, the quoted thread
     mail.HTMLBody = insert_above_signature(mail.HTMLBody, text_to_html(body))
     return original is not None
+
+
+def send_in_outlook(app, to: str, subject: str, body: str, address: str, original_id: str | None = None,
+                    answers_them: bool = False) -> None:
+    """Send one approved email, with your signature, in the same conversation when there is an earlier email."""
+    try:
+        namespace = app.GetNamespace("MAPI")
+        kind = OL_FOLDER_INBOX if answers_them else OL_FOLDER_SENT_MAIL
+        original = find_sent(namespace, original_id, kind) if original_id else None
+        if original is None and answers_them:
+            raise RefusedEmail("Couldn't find their email in your Inbox to answer it.")
+        if original is not None:
+            mail = original.Reply()
+            while mail.Recipients.Count:
+                mail.Recipients.Remove(1)
+        else:
+            mail = app.CreateItem(0)  # 0 = olMailItem
+            mail.Subject = subject
+        _send_from(mail, namespace, address)
+        mail.To = to
+        mail.GetInspector  # noqa: B018 - asking for it makes Outlook add your signature, without showing a window
+        mail.HTMLBody = insert_above_signature(mail.HTMLBody, text_to_html(body))
+        if not mail.Recipients.ResolveAll():
+            raise RefusedEmail(f"Outlook doesn't accept the address {to}.")
+    except MailUnavailable:
+        raise
+    except Exception as e:
+        raise OutlookUnavailable("Outlook couldn't prepare the email.") from e
+    try:
+        mail.Send()
+    except Exception as e:
+        raise MaybeSent("Outlook reported a problem while sending. Check your Sent and Outbox folders.") from e
+
+
+def send_email(to: str, subject: str, body: str, address: str, original_id: str | None = None,
+               answers_them: bool = False) -> None:
+    _with_outlook(lambda app: send_in_outlook(app, to, subject, body, address, original_id, answers_them))
 
 
 def _with_outlook(action):

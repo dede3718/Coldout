@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 from app.config import MODEL_CHOICES
 from app.db import get_session
 from app.models import Campaign, Contact, Enrollment, Message, Stage, utcnow
-from app.services import drafting, inbox, jev, mailbox, pipeline
+from app.services import drafting, inbox, jev, mailbox, sending, pipeline
 from app.services.drafting import DraftError
 from app.services.outlook import MailUnavailable
 from app.web import hx_events, redirect, render
@@ -30,6 +30,8 @@ def _draft(session: Session, message_id: int) -> Message:
     message = session.get(Message, message_id)
     if message is None or message.archived_at is not None or message.status not in ("draft", "approved"):
         raise HTTPException(404, "This draft no longer exists")
+    if sending.entry(session, message.id) is not None:
+        raise HTTPException(409, "This email is approved for sending. Take it back first to change it.")
     return message
 
 
@@ -46,6 +48,7 @@ def email_context(session: Session, enrollment: Enrollment) -> dict:
     verdicts = inbox.verdicts_for(session, [m.id for m in history if m.direction == "in"])
     return {
         "enrollment": enrollment, "contact": contact, "draft": draft, "verdicts": verdicts,
+        "outgoing": sending.entry(session, draft.id) if draft else None,
         "draft_cost": drafting.draft_cost(session, draft.id) if draft else 0.0,
         "is_follow_up": drafting.is_follow_up(session, enrollment), "email_history": history,
         "mode": drafting.draft_mode(session, enrollment),
@@ -68,6 +71,21 @@ def _section(request: Request, session: Session, enrollment: Enrollment, events:
 @router.get("/enrollments/{enrollment_id}/email")
 def email_section(enrollment_id: int, request: Request, session: SessionDep):
     return _section(request, session, _enrollment(session, enrollment_id))
+
+
+@router.post("/messages/{message_id}/take-back")
+def take_back(message_id: int, request: Request, session: SessionDep):
+    """Approved for sending -> an ordinary draft again."""
+    row = sending.entry(session, message_id)
+    if row is None:
+        raise HTTPException(404, "This email isn't approved for sending")
+    enrollment_id = row.enrollment_id
+    try:
+        sending.take_back(session, row)
+        toast = ("It's a draft again.", "success")
+    except sending.SendError as e:
+        toast = (str(e), "error")
+    return _section(request, session, _enrollment(session, enrollment_id), {"toast": toast, "sendingChanged": True})
 
 
 @router.post("/enrollments/{enrollment_id}/draft")
