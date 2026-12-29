@@ -169,7 +169,7 @@ def test_older_reply_gets_its_text_on_the_first_sync_after_the_update(session, c
     mail_sync.sync_emails(session, [old])  # recorded before Coldout read reply text
     now = utcnow() + timedelta(days=3)
     mail_sync.save_settings({"enabled": True, "cursor_in": (now - timedelta(hours=1)).isoformat(),
-                             "text_backfill_done": False, "lookback_days": 14})
+                             "text_backfill_done": False})
     fake = FakeOutlook(received=[reply("ana@coop.example", "Yes, gladly.", minutes_after=1)])
     mail_sync.run_sync(session, fake, now=now)
     assert fake.asked_since_in == now - timedelta(days=14)  # looked back once, beyond the usual cursor
@@ -197,9 +197,9 @@ def test_ambiguous_reply_keeps_its_text_until_you_decide(session, campaign):
 def test_settings_explain_and_save_the_text_setting(client):
     mail_sync.save_settings({"enabled": True})
     html = client.get("/settings").text
-    assert 'name="read_reply_text" checked' in html and "people in your campaigns" in html
+    assert 'name="read_reply_text" checked' in html and "to and from your contacts" in html
     assert "never stored" not in html and "never opened" in html  # the explanation matches what happens
-    client.post("/sync/settings", data={"lookback_days": "14"})
+    client.post("/sync/settings", data={})
     assert mail_sync.load_settings()["read_reply_text"] is False
 
 

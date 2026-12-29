@@ -54,7 +54,7 @@ def _card_context(session: Session, campaign: Campaign, after: int = 0) -> dict:
                    company=session.get(Company, contact.company_id) if contact.company_id else None,
                    stage=session.get(Stage, enrollment.stage_id),
                    marks=drafting.personal_spans(session, enrollment, draft),
-                   reply_in_thread=drafting.draft_mode(session, enrollment) == "follow_up"
+                   reply_in_thread=drafting.draft_mode(session, enrollment) == "follow_up" and mailbox.can_open_replies()
                                    and drafting.thread_original_id(session, enrollment) is not None)
     return ctx
 

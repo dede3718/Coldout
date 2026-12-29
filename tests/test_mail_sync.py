@@ -231,7 +231,7 @@ def test_run_sync_uses_lookback_then_cursor_with_overlap(session, campaign):
     m = mail("ana@coop.example"); m.sent_at = after_join(e, 1)
     fake = FakeOutlook([m])
     now = after_join(e, 2)
-    mail_sync.save_settings({"enabled": True, "lookback_days": 14})
+    mail_sync.save_settings({"enabled": True})
     mail_sync.run_sync(session, fake, now=now)
     assert fake.asked_since == now - timedelta(days=14)
     settings = mail_sync.load_settings()
@@ -279,7 +279,7 @@ def test_sync_page_connect_run_and_review_flow(sync_client, session, campaign):
     csvc.enroll(session, other.id, bo)
     session.commit()
     page = sync_client.get("/settings").text
-    assert "Find my Outlook addresses" in page and "Sync now" not in page
+    assert "Use the classic Outlook app" in page and "Sync now" not in page
 
     r = sync_client.post("/sync/outlook", follow_redirects=False)  # only one address: connected straight away
     assert r.status_code == 303 and mail_sync.load_settings()["enabled"]
@@ -320,12 +320,9 @@ def test_there_are_no_sync_buttons(sync_client, session, campaign):
 
 def test_settings_and_disconnect(sync_client):
     mail_sync.save_settings({"enabled": True})
-    sync_client.post("/sync/settings", data={"lookback_days": "30"})
+    sync_client.post("/sync/settings", data={"read_calendar": "on"})
     s = mail_sync.load_settings()
-    assert s["lookback_days"] == 30
-    sync_client.post("/sync/settings", data={"lookback_days": "999"})
-    s = mail_sync.load_settings()
-    assert s["lookback_days"] == 14
+    assert s["read_calendar"] is True and s["read_reply_text"] is False
     sync_client.post("/sync/disconnect")
     assert mail_sync.load_settings()["enabled"] is False
 
@@ -496,9 +493,9 @@ def test_run_sync_reads_inbox_with_its_own_cursor(session, campaign):
     back = reply("ana@coop.example", after_join(e, 2))
     fake = FakeOutlook(received=[back])
     now = after_join(e, 3)
-    mail_sync.save_settings({"enabled": True, "lookback_days": 7})
+    mail_sync.save_settings({"enabled": True})
     report = mail_sync.run_sync(session, fake, now=now)
-    assert report.replies == 1 and fake.asked_since_in == now - timedelta(days=7)
+    assert report.replies == 1 and fake.asked_since_in == now - timedelta(days=14)
     assert mail_sync.load_settings()["cursor_in"] == back.received_at.isoformat()
     mail_sync.run_sync(session, fake, now=now)
     assert fake.asked_since_in == back.received_at - mail_sync.OVERLAP
