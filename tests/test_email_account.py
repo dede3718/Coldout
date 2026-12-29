@@ -105,6 +105,12 @@ def test_unticked_gmail_permission_is_explained_and_unticked_calendar_is_accepte
     assert mail_sync.load_settings()["read_calendar"] is False
 
 
+def test_settings_shows_each_address_once(web, google, signed_in):
+    page = web.get("/settings").text
+    assert page.count("<strong>sam@gmail.example</strong>") == 1 and page.count(">Disconnect</button>") == 1
+    assert "New campaigns use it" not in page, "only said when there is a choice"
+
+
 def test_without_registration_the_google_button_is_off(web, monkeypatch):
     monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
     monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)

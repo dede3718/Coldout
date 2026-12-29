@@ -15,7 +15,8 @@ from app.web import hx_events, redirect, render
 
 router = APIRouter()
 SessionDep = Annotated[Session, Depends(get_session)]
-CHOOSE = "/settings?choose=1#email"
+CHOOSE = "/settings?choose=1#email"  # with the ways to connect an address unfolded
+ACCOUNTS = "/settings#email"
 
 
 @router.get("/sync")
@@ -50,7 +51,7 @@ def use_outlook_address(request: Request, session: SessionDep, address: Annotate
 
 def _use(session: Session, provider: str, address: str):
     mailbox.use(session, provider, address)
-    return redirect(CHOOSE, f"{address} is connected.")
+    return redirect(ACCOUNTS, f"{address} is connected.")
 
 
 def _sign_in(provider: str):
@@ -88,13 +89,13 @@ def sync_disconnect(session: SessionDep, address: Annotated[str, Form()] = ""):
     """address: which one. Without it, the default one."""
     address = address or mailbox.current()["address"]
     mailbox.disconnect(session, address)
-    return redirect(CHOOSE, f"{address or 'Outlook'} is disconnected. Your contacts and history are still here.")
+    return redirect(ACCOUNTS, f"{address or 'Outlook'} is disconnected. Your contacts and history are still here.")
 
 
 @router.post("/sync/default")
 def sync_default(session: SessionDep, address: Annotated[str, Form()]):
     mail_sync.set_default(session, address)
-    return redirect(CHOOSE, f"New campaigns now send from {address}.")
+    return redirect(ACCOUNTS, f"New campaigns now send from {address}.")
 
 
 @router.post("/sync/settings")

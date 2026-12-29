@@ -36,22 +36,17 @@
     </div>
   </div>
 
-  {% set problem = accounts | selectattr("last_error") | list %}
-  <details class="set-row" id="email" {% if choosing or problem %}open{% endif %}>
-    <summary><strong class="set-name">{{ icon("mail") }}Email accounts</strong>
-      <span>{% if accounts %}{{ accounts[0].address or (accounts[0].accounts | join(", ")) or "Your Outlook mailbox" }}
-        <span class="muted state {{ 'is-on' if not problem }}">{% if accounts | length > 1 %}and {{ accounts | length - 1 }} more{% endif %}{% if problem %}{{ ", " if accounts | length > 1 }}not up to date{% elif accounts | length == 1 %}{{ app_names[accounts[0].provider] }}, {% if accounts[0].last_sync %}checked {{ accounts[0].last_sync | fromiso | timeago }}{% else %}checking for the first time{% endif %}{% endif %}</span>
-        {% else %}<span class="muted">Not connected yet</span>{% endif %}</span>
-      <span class="set-change">{{ "Change" if accounts else "Connect" }}</span></summary>
+  <div class="set-row set-mail" id="email">
+    <strong class="set-name">{{ icon("mail") }}Email accounts</strong>
     <div class="set-body">
       {% if accounts %}
       <ul class="accounts">
         {% for a in accounts %}
         <li>
           <div><strong>{{ a.address or (a.accounts | join(", ")) or "Your Outlook mailbox" }}</strong>
-            <span class="muted">{{ app_names[a.provider] }}{% if loop.first and accounts | length > 1 %}, used for new campaigns{% endif %}{% if not a.last_error %}, {% if a.last_sync %}checked {{ a.last_sync | fromiso | timeago }}{% else %}checking for the first time{% endif %}{% endif %}</span>
+            <span class="muted state {{ 'is-on' if not a.last_error }}">{{ app_names[a.provider] }}{% if a.last_error %}, not up to date{% elif a.last_sync %}, checked {{ a.last_sync | fromiso | timeago }}{% else %}, checking for the first time{% endif %}{% if loop.first and accounts | length > 1 %}. New campaigns use it.{% endif %}</span>
             {% if a.last_error %}<p class="draft-problem" role="alert">Coldout couldn't check this mailbox: {{ a.last_error }}</p>{% endif %}
-            {% if not a.address and a.accounts | length > 1 %}<p class="hint">Coldout reads all of these mailboxes. Choose one below to send from it.</p>{% endif %}</div>
+            {% if not a.address %}<p class="hint">Coldout reads {{ "all of these mailboxes" if a.accounts | length > 1 else "this mailbox" }}. To send from it, connect the address below.</p>{% endif %}</div>
           <div class="actions">
             {% if a.needs_sign_in %}<form method="post" action="/sync/sign-in/{{ a.provider }}"><button class="btn btn-primary">Sign in again</button></form>{% endif %}
             {% if not loop.first and a.address %}<form method="post" action="/sync/default"><button class="btn btn-ghost" name="address" value="{{ a.address }}">Use for new campaigns</button></form>{% endif %}
@@ -61,8 +56,11 @@
         </li>
         {% endfor %}
       </ul>
+      <details class="rewrite" {% if choosing or not accounts[0].address %}open{% endif %}><summary>Connect another address</summary>
+      <p>Each campaign can send from its own address.</p>
+      {% else %}
+      <p>Connect the address you write from. Coldout sends your emails from it and notices the replies.</p>
       {% endif %}
-      <p>{{ "Connect another address. Each campaign can send from its own." if accounts else "Connect the address you write from. Coldout sends your emails from it and notices the replies." }}</p>
       <div class="actions">
         {% for s in sign_ins %}
         <form method="post" action="/sync/sign-in/{{ s.provider }}" data-submit-once><button class="btn" {% if not s.ready %}disabled{% endif %}>Sign in with {{ s.name }}</button></form>
@@ -86,15 +84,17 @@
         {% endif %}
         </div>
       </details>
+      {% if accounts %}</details>{% endif %}
+      <details class="rewrite"><summary>What Coldout reads</summary>
       <form method="post" action="/sync/settings" class="set-reads">
-        <h2>What Coldout reads</h2>
         <p class="hint">Only emails to and from your contacts. All others are never opened.</p>
         <label class="check"><input type="checkbox" name="read_reply_text" {% if mail.read_reply_text %}checked{% endif %}> Replies from my contacts, so Jev can sort them</label>
         <label class="check"><input type="checkbox" name="read_calendar" {% if mail.read_calendar %}checked{% endif %}> Meetings with my contacts, to update their stage</label>
         <button class="btn">Save</button>
       </form>
+      </details>
     </div>
-  </details>
+  </div>
 
   {{ key("Claude", "Writes your drafts", masked_key, "/settings/api-key", "https://console.anthropic.com/settings/keys", "console.anthropic.com", "Anthropic bills you directly, so add a little credit there first.", "api_key", "sparkle") }}
   {{ key("Jev", "Sorts the replies", jev_masked_key, "/settings/typesafe-key", "https://console.typesafe.ai/keys", "console.typesafe.ai", "", "typesafe_key", "sort") }}
