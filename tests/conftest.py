@@ -9,6 +9,15 @@ from app.services import campaigns as svc
 
 
 @pytest.fixture(autouse=True)
+def no_real_outlook(monkeypatch):
+    """A mistake in a test must never reach the real Outlook on this PC: importing its connector fails. Tests that
+    need Outlook put their own fake in place."""
+    import sys
+    for module in ("win32com", "win32com.client", "pythoncom"):
+        monkeypatch.setitem(sys.modules, module, None)
+
+
+@pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):
     """Never read or write the real data/settings.json or .env during tests, nor use a real API key."""
     from app.services import keys, settings_store
