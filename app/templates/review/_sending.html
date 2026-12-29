@@ -20,7 +20,7 @@
       <ul>
         {% for row, name, message in outgoing.waiting %}
         <li><span><strong>{{ name }}</strong> <span class="muted">{{ message.subject }}</span></span>
-          {{ post("outgoing/" ~ row.id ~ "/take-back", "Take back", "btn-ghost") }}</li>
+          {{ post("outgoing/" ~ row.id ~ "/take-back", "Move back to drafts", "btn-ghost") }}</li>
         {% endfor %}
       </ul>
     </details>
@@ -28,7 +28,7 @@
     {{ post("send", "Send " ~ emails(outgoing.approved), "" if to_review else "btn-primary") }}
   </div>
   {% elif outgoing.sent and on_review %}
-  <div class="strip" role="status"><span><strong>{{ emails(outgoing.sent) }} sent.</strong> People move to “Contacted” by themselves.</span></div>
+  <div class="strip" role="status"><span><strong>{{ emails(outgoing.sent) }} sent.</strong> The contacts are moved to “Contacted” automatically.</span></div>
   {% endif %}
   {% for row, name in outgoing.problems %}
   <div class="notice" role="alert">
@@ -38,7 +38,7 @@
       {{ post("outgoing/" ~ row.id ~ "/was-sent", "It's in my Sent folder") }}
       {{ post("outgoing/" ~ row.id ~ "/not-sent", "It wasn't sent") }}
       {% else %}
-      {{ post("outgoing/" ~ row.id ~ "/take-back", "Make it a draft again") }}
+      {{ post("outgoing/" ~ row.id ~ "/take-back", "Move back to drafts") }}
       {% endif %}
     </div>
   </div>

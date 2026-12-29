@@ -88,7 +88,7 @@ def test_reorder_requires_complete_list(session, campaign):
 def test_empty_campaign_list_shows_onboarding(client):
     r = client.get("/campaigns")
     assert r.status_code == 200
-    assert "Start your first campaign" in r.text
+    assert "Create your first campaign" in r.text
 
 
 def test_home_redirects_to_campaigns(client):

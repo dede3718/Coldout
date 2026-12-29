@@ -120,7 +120,16 @@ class Claude:
         return True
 
     def write(self, model, system, user):
+        """A campaign's own emails (reused for all its contacts), or an answer to someone's reply."""
         time.sleep(1)
+        if "Write the first email of this campaign" in user:
+            return DraftResult("A short question", "Dear [first name] [last name],\n\nI am getting in touch about your work at "
+                               "[company]. [one sentence on why their work matters here]\n\nWould you have 20 minutes for a call in "
+                               "the next two weeks? If it isn't a good time, a short no is fine.\n\nKind regards,\nAlex Martin",
+                               model, 0, 0)
+        if "Write follow-up number" in user:
+            return DraftResult("", "Dear [first name] [last name],\n\nI wanted to come back to my last email. Written answers work "
+                               "just as well if a call is too much.\n\nKind regards,\nAlex Martin", model, 0, 0)
         return DraftResult("Re: Interview for a report on coffee",
                            "Dear reader,\n\nThank you for your answer. I am speaking with about 25 people along the chain, "
                            "and no company is named without its consent.\n\nKind regards,\nAlex Martin", model, 0, 0)

@@ -254,7 +254,7 @@ def _start_drafting(request: Request, session: Session, campaign_id: int, enroll
     todo, skipped = draft_jobs.eligible(session, enrollments)
     skipped_note = (" Skipped: " + ", ".join(f"{n} {why}" for why, n in skipped.items()) + ".") if skipped else ""
     if not todo:
-        return HTMLResponse("", headers=hx_events(toast=("Nobody to draft for." + skipped_note, "error")))
+        return HTMLResponse("", headers=hx_events(toast=("No contacts to draft for." + skipped_note, "error")))
     if len(todo) > draft_jobs.MAX_PER_RUN:
         return HTMLResponse("", headers=hx_events(toast=(
             f"That's {len(todo)} drafts; please pick at most {draft_jobs.MAX_PER_RUN} at a time.", "error")))
@@ -370,14 +370,14 @@ async def contacts_reuse_add(campaign_id: int, request: Request, session: Sessio
     contacts = [c for c in session.exec(select(Contact).where(Contact.id.in_(ids))) if c.archived_at is None] \
         if ids else []
     if not contacts:
-        return HTMLResponse("", headers=hx_events(toast=("Select at least one person.", "error")))
+        return HTMLResponse("", headers=hx_events(toast=("Select at least one contact.", "error")))
     results = [svc.enroll(session, campaign_id, contact) for contact in contacts]
     session.commit()
     added = [enrollment for enrollment, new in results if new]
     if not added:
         return HTMLResponse("", headers=hx_events(toast=("They're already in this campaign.", "success"),
                                                   contactsChanged=True, closeDrawer=True))
-    who = svc.display_name(contacts[0]) if len(contacts) == 1 else f"{len(added)} people"
+    who = svc.display_name(contacts[0]) if len(contacts) == 1 else f"{len(added)} contacts"
     stage = svc.stage_for_role(session, campaign_id, "new")
     return HTMLResponse("", headers=hx_events(
         toast=(f"{who} added to “{campaign.name}” ({stage.name}).", "success",

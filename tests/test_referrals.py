@@ -233,10 +233,10 @@ def test_quiet_after_the_follow_up_delay(client, session, campaign):
     status = pipeline.pipeline_status(session, campaign)
     assert status.quiet == 1
     html = client.get(f"/campaigns/{campaign.id}").text
-    assert "1 conversation quiet" in html and "no reply for 5+ days" in html
+    assert "1 conversation waiting" in html and "no reply for 5+ days" in html
     their_turn = role(session, campaign, "their_turn")
     rows = client.get(f"/campaigns/{campaign.id}/rows?stage={their_turn.id}").text
-    assert "Quiet for 6 days" in rows
+    assert "No reply for 6 days" in rows
 
 
 def test_not_quiet_yet(client, session, campaign):

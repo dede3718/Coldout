@@ -2,7 +2,7 @@
 <div class="drawer-inner">
   <header class="drawer-head">
     <div class="drawer-title">
-      <h2>Add one person</h2>
+      <h2>Add a contact</h2>
       <p class="muted">to {{ campaign.name }}</p>
     </div>
     <button type="button" class="icon-btn" data-drawer-close aria-label="Close panel" title="Close">{{ icon('close') }}</button>
@@ -25,7 +25,7 @@
       {% endif %}
       {% include "contacts/_form_fields.html" %}
       <div class="form-actions">
-        <button class="btn {{ 'btn-primary' if not duplicate }}" type="submit">{{ "Check again" if duplicate else "Add person" }}</button>
+        <button class="btn {{ 'btn-primary' if not duplicate }}" type="submit">{{ "Check again" if duplicate else "Add contact" }}</button>
         <button type="button" class="btn btn-ghost" data-drawer-close>Cancel</button>
       </div>
     </form>

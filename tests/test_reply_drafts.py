@@ -67,7 +67,7 @@ def test_draft_reply_in_get_back_to_them(client, session, campaign, writer):
     html = client.get(f"/enrollments/{e.id}/panel").text
     assert "Draft reply" in html and "Answer from their email in Outlook" not in html
     r = client.post(f"/enrollments/{e.id}/draft", data={"instruction": "yes, it is anonymous"})
-    assert "Your answer" in r.text and "Copy reply" in r.text and "Open in Outlook" not in r.text
+    assert "Your reply" in r.text and "Copy reply" in r.text and "Open in Outlook" not in r.text
     assert "Is the interview anonymous?" in writer.calls[-1]["user"]
     draft = session.exec(select(Message).where(Message.status == "draft")).one()
     assert draft.subject == "Re: Interview request"  # the thread's subject, whatever Claude proposed

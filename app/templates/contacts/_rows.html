@@ -7,7 +7,7 @@
 <table class="people" data-glide>
   <thead>
     <tr>
-      <th class="select-cell"><input type="checkbox" data-select-all aria-label="Select everyone shown"></th>
+      <th class="select-cell"><input type="checkbox" data-select-all aria-label="Select all"></th>
       <th>Name</th><th class="col-company">Company</th><th class="col-optional">Role</th>
       {% if not stage %}<th class="col-stage">Stage</th>{% endif %}<th class="col-last">Last contact</th>
     </tr>
@@ -20,7 +20,7 @@
       data-ctx-enrollment="{{ r.enrollment.id }}" data-ctx-contact="{{ r.contact.id }}"
       data-ctx-name="{{ r.name }}" data-ctx-campaign="{{ campaign.name }}">
     <td class="select-cell"><input type="checkbox" data-select-id="{{ r.enrollment.id }}" aria-label="Select {{ r.name }}"></td>
-    <td><span class="cell-main">{{ r.name }}{% if r.enrollment.id in drafted %} <span class="tag" title="A draft is waiting for you to read it">Draft</span>{% endif %}</span>
+    <td><span class="cell-main">{{ r.name }}{% if r.enrollment.id in drafted %} <span class="tag" title="Draft ready for review">Draft</span>{% endif %}</span>
       {%- if r.contact.id in referred_by %}<span class="cell-sub">Referred by {{ referred_by[r.contact.id] }}</span>
       {%- elif not r.contact.email %}<span class="cell-sub">No email</span>{% endif %}</td>
     <td class="col-company"><span class="cut">{{ r.company.name if r.company else "" }}</span></td>
@@ -34,7 +34,7 @@
         {%- if s.exhausted %}<span class="cell-sub">No reply after {{ s.follow_ups }} follow-up{{ "s" if s.follow_ups != 1 }}</span>
         {%- elif s.follow_ups %}<span class="cell-sub">Follow-up {{ s.follow_ups }} of {{ s.max_follow_ups }}</span>{% endif %}
       {% elif not s.quiet_days %}<span>Not yet</span>{% endif %}
-      {% if s.quiet_days %}<span class="cell-sub">Quiet for {{ s.quiet_days }} days</span>{% endif %}
+      {% if s.quiet_days %}<span class="cell-sub">No reply for {{ s.quiet_days }} days</span>{% endif %}
     </td>
   </tr>
   {% endfor %}
@@ -42,9 +42,9 @@
 </table>
 {% else %}
 <div class="empty-state">
-  {% if q %}<p>No one here matches “{{ q }}”.</p>
-  {% elif replies is not none %}<h2>Every reply is sorted</h2><p>New replies that Jev can't sort alone show up here.</p>
-  {% else %}<p>No one is here yet. Drag someone onto “{{ stage.name if stage else 'a stage' }}” to move them.</p>{% endif %}
+  {% if q %}<p>No contacts match “{{ q }}”.</p>
+  {% elif replies is not none %}<h2>No replies to sort</h2><p>Replies that Jev can't sort on its own appear here.</p>
+  {% else %}<p>No contacts in this stage. Drag a contact onto a stage to move it.</p>{% endif %}
 </div>
 {% endif %}
 {% if oob %}

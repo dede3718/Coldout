@@ -1,9 +1,9 @@
 {% from "_macros.html" import icon %}
-{# Side panel: add people you already have to this campaign. Not a <form>: nothing here is "unsaved". #}
+{# Side panel: add contacts you already have to this campaign. Not a <form>: nothing here is "unsaved". #}
 <div class="drawer-inner">
   <header class="drawer-head">
     <div class="drawer-title">
-      <h2>Add from another campaign</h2>
+      <h2>Copy from another campaign</h2>
       <p class="muted">to {{ campaign.name }}</p>
     </div>
     <button type="button" class="icon-btn" data-drawer-close aria-label="Close panel" title="Close">{{ icon('close') }}</button>
@@ -11,16 +11,16 @@
   <div class="drawer-scroll">
     <section class="drawer-section">
       {% if source %}
-      <label class="pick-label" for="reuse-source">Take people from</label>
+      <label class="pick-label" for="reuse-source">Copy from</label>
       <select id="reuse-source" name="source" hx-get="/campaigns/{{ campaign.id }}/contacts/reuse"
               hx-trigger="change" hx-target="#drawer-body" hx-swap="innerHTML">
         {% for s in sources %}
         <option value="{{ s.key }}" {% if s.key == source.key %}selected{% endif %}>{{ s.name }} ({{ s.rows | length }})</option>
         {% endfor %}
       </select>
-      <p class="hint">Only people who aren't in “{{ campaign.name }}” yet. They stay in their other campaign too.</p>
+      <p class="hint">Contacts already in “{{ campaign.name }}” aren't listed. They also stay in their original campaign.</p>
       <ul class="pick-list" id="pick-people" data-pick-list>
-        <li><label><input type="checkbox" data-pick-all> <strong>Everyone here</strong> <span></span></label></li>
+        <li><label><input type="checkbox" data-pick-all> <strong>Select all</strong> <span></span></label></li>
         {% for r in source.rows %}
         <li><label>
           <input type="checkbox" name="ids" value="{{ r.contact.id }}">
@@ -30,14 +30,16 @@
         </label></li>
         {% endfor %}
       </ul>
-      <div class="form-actions save-bar">
-        <button type="button" class="btn btn-primary" data-pick-add disabled hx-swap="none"
-                hx-post="/campaigns/{{ campaign.id }}/contacts/reuse" hx-include="#pick-people">Add</button>
-        <button type="button" class="btn btn-ghost" data-drawer-close>Cancel</button>
-      </div>
       {% else %}
-      <p class="muted">Everyone you have is already in this campaign.</p>
+      <p class="muted">All your contacts are already in this campaign.</p>
       {% endif %}
     </section>
   </div>
+  {% if source %}
+  <div class="drawer-foot">
+    <button type="button" class="btn btn-primary" data-pick-add disabled hx-swap="none"
+            hx-post="/campaigns/{{ campaign.id }}/contacts/reuse" hx-include="#pick-people">Add</button>
+    <button type="button" class="btn btn-ghost" data-drawer-close>Cancel</button>
+  </div>
+  {% endif %}
 </div>

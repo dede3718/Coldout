@@ -4,7 +4,7 @@
 {% block content %}
 <header class="page-head">
   <div>
-    <h1>Check the columns</h1>
+    <h1>Map columns</h1>
     <p class="muted">{{ upload.filename }}, {{ upload.rows | length }} rows. Nothing is saved until you import.</p>
   </div>
   <a class="btn" href="/campaigns/{{ campaign.id }}/import">Choose another file</a>
@@ -17,7 +17,7 @@
 
   <div class="table-wrap">
     <table class="map-table">
-      <thead><tr><th>In your file</th><th>First rows</th><th>Import as</th></tr></thead>
+      <thead><tr><th>Column</th><th>Sample data</th><th>Import as</th></tr></thead>
       <tbody>
         {% for header in upload.headers %}{% set i = loop.index0 %}
         <tr class="{% if mapping[i] == 'ignore' %}is-ignored{% endif %}">

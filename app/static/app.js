@@ -321,7 +321,7 @@
     const ids = selected.has(id) && selected.size > 1 ? [...selected] : [id];
     const ghost = document.createElement("div");
     ghost.className = "drag-ghost";
-    ghost.textContent = ids.length > 1 ? `${ids.length} people` : row.dataset.ctxName;
+    ghost.textContent = ids.length > 1 ? `${ids.length} contacts` : row.dataset.ctxName;
     document.body.appendChild(ghost);
     Object.assign(drag, { active: true, ids, ghost });
     document.body.classList.add("is-dragging");
@@ -422,7 +422,7 @@
     if (e.target.closest("[data-bulk-remove]")) {
       const n = selected.size;
       const ok = await askConfirm({ dataset: {
-        confirm: `Remove ${n} ${n > 1 ? "people" : "person"} from this campaign? You can undo right after.`,
+        confirm: `Remove ${n} contact${n > 1 ? "s" : ""} from this campaign? You can undo right after.`,
         confirmOk: "Remove" } });
       if (ok) htmx.ajax("POST", bulkBar().getAttribute("hx-post"), { values: { action: "remove", ids: [...selected] }, swap: "none" });
     }
@@ -432,7 +432,7 @@
     if (!btn) return;
     const n = selected.size;
     if (n > Number(btn.dataset.max)) {
-      toast(`Please pick at most ${btn.dataset.max} people at a time (you picked ${n}).`, "error");
+      toast(`Please pick at most ${btn.dataset.max} contacts at a time (${n} selected).`, "error");
       return;
     }
     await draftFor([...selected]);
@@ -446,7 +446,7 @@
     const n = ids.length;
     const ok = await askConfirm({ dataset: {
       confirm: `Let Claude write ${n} draft${n > 1 ? "s" : ""}? You read each one before anything is sent. ` +
-               "People who already have a draft, have replied, or have no email address are skipped.",
+               "Contacts who already have a draft, have replied, or have no email address are skipped.",
       confirmOk: `Write ${n} draft${n > 1 ? "s" : ""}` } });
     if (ok) htmx.ajax("POST", bulkBar().getAttribute("hx-post"), { values: { action: "draft", ids }, swap: "none" });
   }
@@ -455,7 +455,13 @@
     if (e.detail.elt === bulkBar()) e.detail.parameters.ids = [...selected];
   });
 
-  // ---- "Add from another campaign": tick people, or everyone at once ----------------------
+  // ---- No browser suggestions from earlier entries, in any form ------------------------------
+  const noSuggestions = (root) => root.querySelectorAll("form, input:not([type=password]), textarea")
+    .forEach((el) => el.setAttribute("autocomplete", "off"));
+  noSuggestions(document);
+  document.body.addEventListener("htmx:load", (e) => noSuggestions(e.detail.elt.parentElement || document));
+
+  // ---- "Copy from another campaign": tick contacts, or all at once ----------------------
   document.addEventListener("change", (e) => {
     const list = e.target.closest("[data-pick-list]");
     if (!list) return;
@@ -467,7 +473,7 @@
     all.indeterminate = n > 0 && n < boxes.length;
     const add = document.querySelector("[data-pick-add]");
     add.disabled = n === 0;
-    add.textContent = n ? `Add ${n} ${n === 1 ? "person" : "people"}` : "Add";
+    add.textContent = n ? `Add ${n} contact${n === 1 ? "" : "s"}` : "Add";
   });
 
   // ---- Keep an open panel in sync when its contact changes elsewhere (drag, undo, bulk) --
