@@ -30,6 +30,11 @@ def for_campaign(campaign) -> dict:
     return _about(mail_sync.campaign_settings(campaign))
 
 
+def for_contact(session, enrollment) -> dict:
+    """The mailbox emails to this contact go out from: the one their conversation is in, else the campaign's."""
+    return _about(mail_sync.contact_settings(session, enrollment))
+
+
 def connected() -> list[dict]:
     """The addresses a campaign can send from, the default one first."""
     return [{**_about(a), "default": i == 0} for i, a in enumerate(mail_sync.connected()) if a["address"]]
@@ -71,10 +76,10 @@ def compose(to: str, subject: str, body: str, address: str | None = None, open_l
         outlook.open_compose_window(to, subject, body, account["address"])
 
 
-def can_open_replies(campaign) -> bool:
+def can_open_replies(session, enrollment) -> bool:
     """Can a follow-up be opened by hand inside the conversation? With Microsoft that would need the right to
     change emails, which Coldout doesn't ask for. Follow-ups that Coldout sends stay in the conversation."""
-    return for_campaign(campaign)["provider"] != "microsoft"
+    return for_contact(session, enrollment)["provider"] != "microsoft"
 
 
 def compose_reply(original_message_id: str | None, to: str, subject: str, body: str,

@@ -7,7 +7,7 @@ import pytest
 from sqlmodel import Session, select
 
 from app.db import make_engine, run_migrations
-from app.models import Enrollment, Message, Outgoing, utcnow
+from app.models import Contact, Enrollment, Message, Outgoing, utcnow
 from app.services import campaigns as camp_svc, contacts as csvc, gmail, mail_sync, mailbox, outlook, sending
 from app.services.oauth import ServiceUnavailable
 from app.services.outlook import MaybeSent, OutlookUnavailable, ReceivedEmail, RefusedEmail, SentEmail
@@ -356,3 +356,76 @@ def test_each_campaign_sends_from_its_own_address(session, campaign, three):
     mail_sync.save_settings({"last_sync": (now + timedelta(seconds=1)).isoformat(), "last_error": None}, ME)
     drain(session, mailer, now + sending.UNDO_TIME)
     assert (mailer.sent[1].to, mailer.sent[1].sender) == ("ana@coop.example", ME)
+
+
+OTHER = "other@x.example"
+
+
+def written_from(session, campaign, drafts, *senders, now):
+    """Each of them got a first email, found by the sync in the Sent folder of that address.
+    Returns a next draft for each."""
+    following = []
+    for d, sender in zip(drafts, senders):
+        contact = session.get(Contact, session.get(Enrollment, d.enrollment_id).contact_id)
+        sent = SentEmail(f"<{contact.first_name}>", now - timedelta(days=4), d.subject, [contact.email])
+        mail_sync.sync_emails(session, [sent], account=sender)
+        session.refresh(d)
+        assert d.status == "sent"
+        following.append(Message(enrollment_id=d.enrollment_id, direction="out", status="draft",
+                                 subject=f"Re: {d.subject}", body="Did you see my email?"))
+    session.add_all(following)
+    session.commit()
+    return following
+
+
+def test_a_conversation_stays_on_its_address_when_the_campaign_changes(session, campaign, three):
+    now = utcnow()
+    first, answer = written_from(session, campaign, three[:2], ME, ME, now=now)
+    mail_sync.sync_emails(session, [ReceivedEmail("<Bo-reply>", now - timedelta(days=1), "Re: Hello Bo",
+                                                  "bo@coop.example", body="Tell me more")], account=ME)
+    mail_sync.use_account(session, "google", OTHER)
+    campaign.send_from = OTHER
+    for d in (first, answer):  # Bo's answer needs a new draft
+        session.refresh(d)
+        d.status, d.archived_at = "draft", None
+    session.commit()
+    mailer = Mailer()
+    assert sending.send_all(session, campaign.id, now) == (3, 0)
+    assert sending.view(session, campaign.id, now).senders == [ME, OTHER]
+    for address in (ME, OTHER):
+        mail_sync.save_settings({"last_sync": (now + timedelta(seconds=1)).isoformat(), "last_error": None}, address)
+    drain(session, mailer, now + sending.UNDO_TIME)
+    assert {m.to: (m.sender, m.original_id, m.answers_them) for m in mailer.sent} == {
+        "ana@coop.example": (ME, "<Ana>", False), "bo@coop.example": (ME, "<Bo-reply>", True),
+        "cleo@coop.example": (OTHER, None, False)}
+
+
+def test_a_conversation_waits_when_its_address_is_disconnected(client, session, campaign, three):
+    now = utcnow()
+    first, = written_from(session, campaign, three[:1], ME, now=now)
+    mail_sync.use_account(session, "google", OTHER)
+    campaign.send_from = OTHER
+    session.commit()
+    mail_sync.disconnect(session, ME)
+    with pytest.raises(sending.SendError, match="isn't connected any more"):
+        sending.send_one(session, first)
+    assert first.status == "draft"
+    assert sending.send_all(session, campaign.id, now)[0] == 2, "the new contacts still go out"
+    assert statuses(session) == ["approved", "scheduled", "scheduled"]
+    sending.stop(session, campaign.id)
+    session.expire_all()
+    assert ME in client.get(f"/campaigns/{campaign.id}/sending").text
+    with pytest.raises(sending.SendError):  # alone, it doesn't go out from the other address either
+        sending.send_approved(session, campaign.id, now)
+    mail_sync.use_account(session, "outlook", ME)
+    assert sending.send_approved(session, campaign.id, now) == 1
+    assert sending.view(session, campaign.id, now).senders == [ME]
+
+
+def test_earlier_conversations_stay_when_the_only_address_is_replaced(session, campaign, three):
+    """From before Coldout noted the address of each email."""
+    written_from(session, campaign, three[:1], "", now=utcnow())
+    mail_sync.disconnect(session, ME)
+    mail_sync.use_account(session, "google", OTHER)
+    of = [mailbox.for_contact(session, session.get(Enrollment, d.enrollment_id))["address"] for d in three]
+    assert of == [ME, OTHER, OTHER]

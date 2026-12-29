@@ -50,11 +50,12 @@ def _card_context(session: Session, campaign: Campaign, after: int = 0) -> dict:
     if draft is not None:
         enrollment = session.get(Enrollment, draft.enrollment_id)
         contact = session.get(Contact, enrollment.contact_id)
+        ctx.update(can_send=ctx["can_send"] or sending.can_send_to(session, enrollment), box=mailbox.for_contact(session, enrollment))
         ctx.update(enrollment=enrollment, contact=contact, name=display_name(contact),
                    company=session.get(Company, contact.company_id) if contact.company_id else None,
                    stage=session.get(Stage, enrollment.stage_id),
                    marks=drafting.personal_spans(session, enrollment, draft),
-                   reply_in_thread=drafting.draft_mode(session, enrollment) == "follow_up" and mailbox.can_open_replies(campaign)
+                   reply_in_thread=drafting.draft_mode(session, enrollment) == "follow_up" and mailbox.can_open_replies(session, enrollment)
                                    and drafting.thread_original_id(session, enrollment) is not None)
     return ctx
 
@@ -98,8 +99,9 @@ def review_send(campaign_id: int, message_id: int, request: Request, session: Se
 
 
 def _bar(request: Request, session: Session, campaign: Campaign, events: dict | None = None):
+    outgoing = sending.view(session, campaign.id)
     return render(request, "review/_sending.html", {
-        "campaign": campaign, "outgoing": sending.view(session, campaign.id), "sender": mailbox.for_campaign(campaign)["address"],
+        "campaign": campaign, "outgoing": outgoing, "sender": " and ".join(outgoing.senders),
         "on_review": "/review" in request.headers.get("hx-current-url", ""),
         "to_review": len(draft_jobs.drafts_to_review(session, campaign.id)),
     }, headers=hx_events(**(events or {})))
@@ -174,7 +176,7 @@ def review_opened(campaign_id: int, message_id: int, request: Request, session: 
     session.add(draft)
     session.commit()
     return _card(request, session, campaign, message_id, {
-        "toast": (f"Opened in {mailbox.for_campaign(campaign)['app']}. Send it there; Coldout notices once it's sent.", "success")})
+        "toast": (f"Opened in {mailbox.for_contact(session, session.get(Enrollment, draft.enrollment_id))['app']}. Send it there; Coldout notices once it's sent.", "success")})
 
 
 @router.post("/campaigns/{campaign_id}/review/{message_id}/outlook-reply")

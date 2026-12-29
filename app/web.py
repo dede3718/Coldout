@@ -71,8 +71,10 @@ def _sync_settings() -> dict:
 
 @pass_context
 def _mailbox(context) -> dict:
-    """The mailbox of the campaign this page is about."""
+    """The mailbox of the contact ("box") or campaign this page is about."""
     from app.services import mailbox
+    if context.get("box"):
+        return context["box"]
     campaign = context.get("campaign")
     return mailbox.for_campaign(campaign) if campaign else mailbox.current()
 

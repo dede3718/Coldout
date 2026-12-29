@@ -11,7 +11,7 @@ import httpx
 import pytest
 from sqlmodel import select
 
-from app.models import Campaign, MailEvent, Meeting, utcnow
+from app.models import MailEvent, Meeting, utcnow
 from app.services import google_auth, mail_sync, mailbox, microsoft_auth, oauth, sending
 from app.services.outlook import MaybeSent, RefusedEmail
 from tests.test_email_account import google, joined, opened, signed_in, web  # noqa: F401 - fixtures
@@ -210,4 +210,3 @@ def test_opening_an_email_by_hand(connected):
     links = []
     mailbox.compose("ana@coop.example", "Hi & hello", "One\nTwo", open_link=links.append)
     assert links[0].startswith("mailto:ana@coop.example?") and "Hi & hello" in unquote(links[0])
-    assert not mailbox.can_open_replies(Campaign(name="Any"))

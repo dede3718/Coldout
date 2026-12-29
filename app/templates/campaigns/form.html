@@ -19,6 +19,7 @@
           {% endfor %}
         </select>
         {% if sender.address and not sender.connected %}<p class="hint">{{ sender.address }} isn't connected any more, so nothing is sent. Choose another address, or connect it again in <a href="/settings">Settings</a>.</p>{% endif %}
+        {% if campaign %}<p class="hint">If you change it, contacts you already wrote to stay on the address you used with them.</p>{% endif %}
         {{ field_error(form, 'send_from') }}
       </div>
       {% endif %}

@@ -212,6 +212,7 @@ class MailEvent(Timestamped, table=True):
     action: str = ""  # what happened, in plain words, shown on the sync page
     candidates: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     body: Optional[str] = None  # replies from contacts only: their new text
+    account: str = ""  # the address it was sent from or arrived at; "" = the default one
 
 
 class Meeting(Timestamped, table=True):
