@@ -60,8 +60,7 @@ def test_context_menu_data_on_cards_and_rows(client, session, campaign):
     for url in (f"/campaigns/{campaign.id}", f"/campaigns/{campaign.id}/rows"):
         html = client.get(url).text
         assert f'data-ctx-enrollment="{enrollment.id}"' in html and f'data-ctx-contact="{contact.id}"' in html, url
-    assert f'data-ctx-contact="{contact.id}"' in client.get("/contacts").text
-    assert 'id="context-menu"' in client.get("/contacts").text
+    assert 'id="context-menu"' in client.get(f"/campaigns/{campaign.id}").text
 
 
 def test_close_drawer_event_names_the_contact(client, session, campaign):

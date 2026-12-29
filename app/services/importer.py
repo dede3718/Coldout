@@ -9,6 +9,7 @@ import json
 import re
 import secrets
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from sqlmodel import Session, select
 
 from app.config import DATA_DIR
 from app.models import Company, Contact, Enrollment
+from app.services import contacts as csvc
 from app.services.campaigns import ValidationError
 from app.services.contacts import (ContactForm, apply_to_contact, enroll, fold, name_key)
 
@@ -186,12 +188,14 @@ class PlannedRow:
     contact_id: int | None = None
     already_enrolled: bool = False
     reason: str = ""
+    contacted_in: list[str] = field(default_factory=list)  # other campaigns where you already wrote to them
 
 
 @dataclass
 class Analysis:
     rows: list[PlannedRow]
     errors: list[str]  # mapping problems that block the import
+    skip_contacted: bool = False  # leave out people already contacted in another campaign
 
     def count(self, status: str) -> int:
         return sum(1 for r in self.rows if r.status == status)
@@ -202,7 +206,23 @@ class Analysis:
 
     @property
     def importable(self) -> int:
-        return self.count("new") + self.count("existing")
+        return sum(1 for r in self.rows if self.will_import(r))
+
+    def will_import(self, row: PlannedRow) -> bool:
+        return row.status in ("new", "existing") and not (self.skip_contacted and row.contacted_in)
+
+    @property
+    def contacted(self) -> list[PlannedRow]:
+        """People this file would add here although you already wrote to them for another campaign."""
+        return [r for r in self.rows if r.contacted_in]
+
+    @property
+    def contacted_by_campaign(self) -> list[tuple[str, int]]:
+        return Counter(name for r in self.contacted for name in r.contacted_in).most_common()
+
+    @property
+    def skipped(self) -> int:
+        return len(self.rows) - self.importable
 
     @property
     def problems(self) -> list[PlannedRow]:
@@ -250,7 +270,8 @@ def row_values(headers: list[str], mapping: list[str], row: list[str]) -> tuple[
     return values, extra
 
 
-def analyse(session: Session, campaign_id: int, upload: dict, mapping: list[str]) -> Analysis:
+def analyse(session: Session, campaign_id: int, upload: dict, mapping: list[str],
+            skip_contacted: bool = False) -> Analysis:
     headers = upload["headers"]
     errors = validate_mapping(headers, mapping)
     if errors:
@@ -270,6 +291,8 @@ def analyse(session: Session, campaign_id: int, upload: dict, mapping: list[str]
         select(Enrollment.contact_id).where(Enrollment.campaign_id == campaign_id,
                                             Enrollment.archived_at.is_(None))
     ))
+
+    contacted_elsewhere = csvc.contacted_elsewhere(session, campaign_id)
 
     planned, seen_email, seen_name = [], {}, {}
     emails = {c.id: c.email or "" for people in by_name.values() for c in people}  # incl. those this file gives them
@@ -301,11 +324,12 @@ def analyse(session: Session, campaign_id: int, upload: dict, mapping: list[str]
         if existing:
             if key:
                 emails[existing.id] = emails.get(existing.id) or clean["email"]
-            planned.append(PlannedRow(line, "existing", clean, extra, existing.id,
-                                      already_enrolled=existing.id in enrolled))
+            here = existing.id in enrolled
+            planned.append(PlannedRow(line, "existing", clean, extra, existing.id, already_enrolled=here,
+                                      contacted_in=[] if here else contacted_elsewhere.get(existing.id, [])))
         else:
             planned.append(PlannedRow(line, "new", clean, extra))
-    return Analysis(planned, [])
+    return Analysis(planned, [], skip_contacted)
 
 
 @dataclass
@@ -333,14 +357,16 @@ def commit(session: Session, campaign_id: int, analysis: Analysis, strategy: str
     if strategy not in STRATEGIES:
         raise ValidationError({"strategy": "Pick how to handle existing contacts."})
     mode = {"fill": "fill", "update": "overwrite_nonempty"}.get(strategy)
-    result = ImportResult(skipped=len(analysis.problems))
+    result = ImportResult(skipped=analysis.skipped)
     try:
         for planned in analysis.rows:
+            if not analysis.will_import(planned):
+                continue
             if planned.status == "new":
                 contact = apply_to_contact(session, Contact(), planned.values, "overwrite_nonempty",
                                            planned.extra)
                 result.created += 1
-            elif planned.status == "existing":
+            else:
                 contact = session.get(Contact, planned.contact_id)
                 if mode:
                     apply_to_contact(session, contact, planned.values, mode, planned.extra)
@@ -350,8 +376,6 @@ def commit(session: Session, campaign_id: int, analysis: Analysis, strategy: str
                     if contact.archived_at is not None:
                         contact.archived_at = None
                         session.add(contact)
-            else:
-                continue
             _, added = enroll(session, campaign_id, contact, source="import")
             result.enrolled += int(added)
         session.commit()

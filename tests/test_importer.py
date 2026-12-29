@@ -173,6 +173,26 @@ def test_import_into_second_campaign_reuses_contacts(session, campaign):
     assert len(session.exec(select(Contact)).all()) == 3
 
 
+def test_people_contacted_elsewhere_are_flagged_and_can_be_left_out(session, campaign):
+    from app.services import campaigns as camp_svc
+    other = camp_svc.create_campaign(session, {"name": "B"})
+    run_import(session, campaign, CSV)
+    ana = session.exec(select(Contact).where(Contact.first_name == "Ana")).one()
+    enrollment = session.exec(select(Enrollment).where(Enrollment.contact_id == ana.id)).one()
+    csvc.move_stage(session, enrollment, csvc.stage_for_role(session, campaign.id, "contacted").id)
+    csvc.remove_from_campaign(session, enrollment)  # removed since, but the email was sent
+    upload = parse(CSV)
+    mapping = importer.guess_mapping(upload["headers"])
+    analysis = importer.analyse(session, other.id, upload, mapping)
+    assert analysis.contacted_by_campaign == [(campaign.name, 1)] and analysis.importable == 3
+    analysis = importer.analyse(session, other.id, upload, mapping, skip_contacted=True)
+    assert analysis.importable == 2
+    result = importer.commit(session, other.id, analysis, "fill")
+    assert (result.enrolled, result.skipped) == (2, 4)
+    # Someone already in the campaign you import into isn't a warning: they just aren't added twice.
+    assert importer.analyse(session, campaign.id, upload, mapping).contacted == []
+
+
 def test_archived_contact_is_matched_and_restored(session, campaign):
     run_import(session, campaign, "Name,Email\nAna Lopez,ana@x.ch\n")
     ana = session.exec(select(Contact)).one()

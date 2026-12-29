@@ -159,6 +159,7 @@ the email is fixed, so your text has to fit the words and punctuation around it,
 without repeating what the email already says.
 - Be specific to this contact, using the facts in the contact data. Use only facts that appear there or in the brief. \
 Never invent details, shared connections or compliments about work you have not been told about.
+- If the notes say who referred the sender to this contact, that is the best personal sentence: mention it.
 - If the data has nothing useful for a task, write something plain that is true for this contact. If that is not \
 possible either, return an empty text. Never leave a placeholder.
 - Plain text, no markdown.

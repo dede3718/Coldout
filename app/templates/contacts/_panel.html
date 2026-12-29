@@ -52,13 +52,31 @@
     </section>
     {% endif %}
 
-    {% set open_referrals = referrals | selectattr("status", "equalto", "pending") | list %}
-    {% if open_referrals %}
+    {% if referrals.referred_by %}
+    <section class="drawer-section">
+      <h3 class="section-title">Referred by</h3>
+      <ul class="plain-list">
+        {% for who, en in referrals.referred_by %}
+        <li><button type="button" class="link-btn" hx-get="/enrollments/{{ en.id }}/panel" hx-target="#drawer-body" hx-swap="innerHTML">{{ who }}</button></li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    {% if referrals.pending or referrals.added %}
     <section class="drawer-section">
       <h3 class="section-title">Referred you to</h3>
-      {% for r in open_referrals %}
+      {% if referrals.added %}
+      <ul class="plain-list">
+        {% for r, en, st in referrals.added %}
+        <li><button type="button" class="link-btn" hx-get="/enrollments/{{ en.id }}/panel" hx-target="#drawer-body" hx-swap="innerHTML">{{ (r.first_name ~ " " ~ r.last_name).strip() or r.email }}</button>
+          <span class="dot c-{{ st.color }}"></span> {{ st.name }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% for r in referrals.pending %}
       <div class="referral-row">
-        <span><strong>{{ (r.first_name ~ " " ~ r.last_name).strip() or r.email }}</strong> <span class="muted small">{{ r.email }}</span></span>
+        <span><strong>{{ (r.first_name ~ " " ~ r.last_name).strip() or r.email }}</strong> <span class="muted small">{{ r.email or "no email address given" }}</span></span>
         <span class="decision-actions">
           <button type="button" class="btn btn-small btn-primary" hx-post="/referrals/{{ r.id }}/add?where=panel" hx-swap="none">Add as contact</button>
           <button type="button" class="btn btn-small btn-ghost" hx-post="/referrals/{{ r.id }}/dismiss?where=panel" hx-swap="none">Dismiss</button>
@@ -112,10 +130,10 @@
 
     <section class="drawer-section danger-zone danger-actions">
       <button type="button" class="btn btn-danger-ghost btn-small" hx-post="/enrollments/{{ enrollment.id }}/remove"
-              hx-swap="none" data-confirm="Remove {{ name }} from “{{ campaign.name }}”? The contact stays in All contacts."
+              hx-swap="none" data-confirm="Remove {{ name }} from “{{ campaign.name }}”? You can undo right after."
               data-confirm-ok="Remove">{{ icon('archive', 14) }} Remove from campaign</button>
       <button type="button" class="btn btn-danger-ghost btn-small" hx-post="/contacts/{{ contact.id }}/archive"
-              hx-swap="none" data-confirm="Delete {{ name }} from all contacts?{% if other_campaigns %} They'll also be removed from {{ other_campaigns | length }} other campaign{{ 's' if other_campaigns | length > 1 }}.{% endif %} You can undo right after."
+              hx-swap="none" data-confirm="Delete {{ name }}?{% if other_campaigns %} They'll also be removed from {{ other_campaigns | length }} other campaign{{ 's' if other_campaigns | length > 1 }}.{% endif %} You can undo right after."
               data-confirm-ok="Delete contact">{{ icon('trash', 14) }} Delete contact</button>
     </section>
   </div>

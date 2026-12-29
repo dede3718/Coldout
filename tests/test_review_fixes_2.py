@@ -278,7 +278,7 @@ def test_undo_says_so_when_everyone_moved_again(client, session, campaign):
 def test_a_form_that_came_back_with_errors_still_counts_as_unsaved(client, session, campaign):
     contact, e = add(session, campaign)
     bad = {"first_name": "Ana", "email": "not-an-email"}
-    for url in (f"/enrollments/{e.id}/contact", f"/contacts/{contact.id}", f"/campaigns/{campaign.id}/contacts"):
+    for url in (f"/enrollments/{e.id}/contact", f"/campaigns/{campaign.id}/contacts"):
         assert "data-dirty" in client.post(url, data=bad).text, url
     assert "data-dirty" not in client.get(f"/enrollments/{e.id}/panel").text
     assert "data-dirty" in client.post(f"/campaigns/{campaign.id}/settings", data={"name": ""}).text

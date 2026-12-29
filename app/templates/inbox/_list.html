@@ -16,7 +16,7 @@
       {% for r in referrals %}
       <li>
         <div><strong>{{ (r.referral.first_name ~ " " ~ r.referral.last_name).strip() or r.referral.email }}</strong>
-          <span class="muted small">{{ r.referral.email }}</span></div>
+          <span class="muted small">{{ r.referral.email or "no email address given" }}</span></div>
         <div class="small muted">Suggested by {{ r.referrer_name }} · {{ r.campaign.name }}</div>
         <div class="decision-actions">
           <button type="button" class="btn btn-small btn-primary" hx-post="/referrals/{{ r.referral.id }}/add"

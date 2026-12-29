@@ -90,7 +90,7 @@ async def import_analyse(campaign_id: int, token: str, request: Request, session
     form = await request.form()
     mapping = _mapping_from_form(form, upload)
     strategy = str(form.get("strategy", "fill"))
-    analysis = importer.analyse(session, campaign_id, upload, mapping)
+    analysis = importer.analyse(session, campaign_id, upload, mapping, bool(form.get("skip_contacted")))
     return render(request, "imports/_analysis.html",
                   _context(campaign, token, upload, mapping, strategy, analysis))
 
@@ -105,7 +105,7 @@ async def import_commit(campaign_id: int, token: str, request: Request, session:
     form = await request.form()
     mapping = _mapping_from_form(form, upload)
     strategy = str(form.get("strategy", "fill"))
-    analysis = importer.analyse(session, campaign_id, upload, mapping)
+    analysis = importer.analyse(session, campaign_id, upload, mapping, bool(form.get("skip_contacted")))
     try:
         result = importer.commit(session, campaign_id, analysis, strategy)
     except ValidationError as e:

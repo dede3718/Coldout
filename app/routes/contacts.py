@@ -1,4 +1,4 @@
-"""Contacts: campaign table, side panel (view/edit), manual add, and the global contact list."""
+"""Contacts: campaign table, side panel (view/edit), manual add, and reusing people from another campaign."""
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -11,7 +11,7 @@ from app.routes.drafts import email_context
 from app.services.drafting import DraftError
 from app.services import campaigns as camp_svc
 from app.services import contacts as svc
-from app.services import calendar_sync, draft_jobs, drafting, pipeline, referrals, undo
+from app.services import calendar_sync, draft_jobs, drafting, pipeline, referrals
 from app.services.campaigns import ValidationError
 from app.services.contacts import ContactForm
 from app.web import hx_events, redirect, render
@@ -62,6 +62,7 @@ def _list_ctx(session: Session, campaign: Campaign, q: str, stage: str, sort: st
         "drafted": {m.enrollment_id for m in draft_jobs.drafts_to_review(session, campaign.id)},
         "draft_cost": drafting.estimate_draft_cost(session, campaign),
         "next_meetings": calendar_sync.next_meetings(session, campaign.id),
+        "referred_by": referrals.referred_by(session, campaign.id),
     }
 
 
@@ -75,7 +76,8 @@ def campaign_contacts(campaign_id: int, request: Request, session: SessionDep,
                       q: str = "", stage: str = "", sort: str = ""):
     campaign = _campaign(session, campaign_id)
     return render(request, "campaigns/contacts.html", {
-        **_list_ctx(session, campaign, q, stage, sort), "nav": "campaigns", "tab": "contacts"})
+        **_list_ctx(session, campaign, q, stage, sort), "nav": "campaigns", "tab": "contacts",
+        "can_reuse": bool(svc.reusable_people(session, campaign.id))})
 
 
 @router.get("/campaigns/{campaign_id}/rows")
@@ -118,7 +120,7 @@ def _panel(request: Request, session: Session, enrollment: Enrollment, form: Con
                             if c[0].id != enrollment.campaign_id],
         "company_names": svc.company_names(session), "name": svc.display_name(contact),
         "meetings": calendar_sync.meetings_for(session, enrollment.id),
-        "referrals": referrals.for_enrollment(session, enrollment.id),
+        "referrals": referrals.panel_view(session, enrollment),
         **email_context(session, enrollment),
     }, status_code=status_code, headers=headers)
 
@@ -190,7 +192,7 @@ def enrollment_remove(enrollment_id: int, session: SessionDep):
     name = svc.display_name(session.get(Contact, enrollment.contact_id))
     token = pipeline.remove_enrollments(session, [enrollment])
     return HTMLResponse("", headers=hx_events(
-        toast=(f"{name} removed from this campaign. The contact itself is kept.", "success", *_undo_action(token)),
+        toast=(f"{name} removed from this campaign.", "success", *_undo_action(token)),
         contactsChanged=True, closeDrawer={"contact": enrollment.contact_id}))
 
 
@@ -326,118 +328,48 @@ async def contact_create(campaign_id: int, request: Request, session: SessionDep
                   headers=hx_events(toast=(message, "success"), contactsChanged=True))
 
 
-# ---- All contacts (across campaigns) ------------------------------------------------------
+# ---- Add from another campaign ------------------------------------------------------------
 
-@router.get("/contacts")
-def contacts_list(request: Request, session: SessionDep, q: str = "", sort: str = "name"):
-    rows = svc.all_contact_rows(session, q, sort)
-    return render(request, "contacts/list.html", {
-        "rows": rows, "q": q, "sort": sort, "nav": "contacts",
-        "total": len(svc.all_contact_rows(session)),
+@router.get("/campaigns/{campaign_id}/contacts/reuse")
+def contacts_reuse(campaign_id: int, request: Request, session: SessionDep, source: str = ""):
+    """Pick people you already have, from another campaign, instead of importing them again."""
+    campaign = _campaign(session, campaign_id)
+    sources = svc.reusable_people(session, campaign_id)
+    return render(request, "contacts/_reuse.html", {
+        "campaign": campaign, "sources": sources,
+        "source": next((s for s in sources if s.key == source), sources[0] if sources else None),
+        "contacted": svc.contacted_elsewhere(session, campaign_id),
     })
 
 
-@router.get("/contacts/rows")
-def contacts_list_rows(request: Request, session: SessionDep, q: str = "", sort: str = "name"):
-    rows = svc.all_contact_rows(session, q, sort)
-    return render(request, "contacts/_list_rows.html", {
-        "rows": rows, "q": q, "oob_count": True, "total": len(svc.all_contact_rows(session)),
-    })
-
-
-def _contact_panel(request: Request, session: Session, contact: Contact,
-                   form: ContactForm | None = None, headers: dict | None = None):
-    company = session.get(Company, contact.company_id) if contact.company_id else None
-    memberships = [m for m in svc.contact_campaigns(session, contact.id) if m[0].archived_at is None]
-    joined = {camp.id for camp, _, _ in memberships}
-    return render(request, "contacts/_contact_panel.html", {
-        "contact": contact, "company": company, "name": svc.display_name(contact),
-        "form": form or ContactForm.from_contact(contact, company),
-        "campaigns": memberships,
-        "available_campaigns": [c for c in camp_svc.list_campaigns(session) if c.id not in joined],
-        "has_campaigns": bool(camp_svc.list_campaigns(session)),
-        "shared_company": svc.company_contact_count(session, contact.company_id) > 1,
-        "company_names": svc.company_names(session),
-    }, headers=headers)
-
-
-@router.get("/contacts/{contact_id}/panel")
-def contact_panel(contact_id: int, request: Request, session: SessionDep):
-    return _contact_panel(request, session, _contact(session, contact_id))
-
-
-# Registered before /contacts/{contact_id} so "bulk-delete" isn't taken for a contact id.
-@router.post("/contacts/bulk-delete")
-async def contacts_bulk_delete(request: Request, session: SessionDep):
-    """All contacts: delete the ticked contacts (hidden everywhere, recoverable with Undo)."""
-    form = await request.form()
-    ids = {int(v) for v in form.getlist("ids") if str(v).isdigit()}
+@router.post("/campaigns/{campaign_id}/contacts/reuse")
+async def contacts_reuse_add(campaign_id: int, request: Request, session: SessionDep):
+    campaign = _campaign(session, campaign_id)
+    ids = {int(v) for v in (await request.form()).getlist("ids") if str(v).isdigit()}
     contacts = [c for c in session.exec(select(Contact).where(Contact.id.in_(ids))) if c.archived_at is None] \
         if ids else []
     if not contacts:
-        return HTMLResponse("", headers=hx_events(toast=("Select at least one contact.", "error")))
-    now = utcnow()
-    for contact in contacts:
-        contact.archived_at = now
-        session.add(contact)
+        return HTMLResponse("", headers=hx_events(toast=("Select at least one person.", "error")))
+    results = [svc.enroll(session, campaign_id, contact) for contact in contacts]
     session.commit()
-    token = undo.register("contacts_delete", [{"id": c.id} for c in contacts])
-    n = len(contacts)
+    added = [enrollment for enrollment, new in results if new]
+    if not added:
+        return HTMLResponse("", headers=hx_events(toast=("They're already in this campaign.", "success"),
+                                                  contactsChanged=True, closeDrawer=True))
+    who = svc.display_name(contacts[0]) if len(contacts) == 1 else f"{len(added)} people"
+    stage = svc.stage_for_role(session, campaign_id, "new")
     return HTMLResponse("", headers=hx_events(
-        toast=(f"{n} contact{'s' if n != 1 else ''} deleted from all contacts and campaigns.", "success",
-               {"label": "Undo", "url": f"/contacts/bulk-delete/undo/{token}"}),
-        contactsChanged=True, selectionDone=True, closeDrawer=True))
+        toast=(f"{who} added to “{campaign.name}” ({stage.name}).", "success",
+               *_undo_action(pipeline.undo_added(added))),
+        contactsChanged=True, closeDrawer=True))
 
 
-@router.post("/contacts/bulk-delete/undo/{token}")
-def contacts_bulk_delete_undo(token: str, session: SessionDep):
-    entry = undo.pop(token)
-    if entry is None or entry[0] != "contacts_delete":
-        return HTMLResponse("", headers=hx_events(toast=("Too late to undo that.", "error")))
-    contacts = [session.get(Contact, snap["id"]) for snap in entry[1]]
-    for contact in contacts:
-        if contact is not None:
-            contact.archived_at = None
-            session.add(contact)
-    session.commit()
-    n = len(contacts)
-    return HTMLResponse("", headers=hx_events(
-        toast=(f"{n} contact{'s' if n != 1 else ''} restored.", "success"), contactsChanged=True))
+# ---- Contacts, whichever campaigns they're in ----------------------------------------------
 
-
-@router.post("/contacts/{contact_id}")
-async def contact_save(contact_id: int, request: Request, session: SessionDep):
-    contact = _contact(session, contact_id)
-    form = ContactForm.from_mapping(await request.form())
-    try:
-        clean = form.validate()
-        if svc.email_taken(session, clean["email"], exclude_id=contact.id):
-            form.errors = {"email": "Another contact already uses this email."}
-            raise ValidationError(form.errors)
-    except ValidationError:
-        return _contact_panel(request, session, contact, form,
-                              headers=hx_events(toast=("Please fix the highlighted fields.", "error")))
-    svc.apply_to_contact(session, contact, clean, "overwrite")
-    session.commit()
-    return _contact_panel(request, session, contact,
-                          headers=hx_events(toast=("Contact saved.", "success"), contactsChanged=True))
-
-
-@router.post("/contacts/{contact_id}/enroll")
-def contact_enroll(contact_id: int, request: Request, session: SessionDep,
-                   campaign_id: Annotated[str, Form()] = ""):
-    contact = _contact(session, contact_id)
-    campaign = session.get(Campaign, int(campaign_id)) if campaign_id.isdigit() else None
-    if campaign is None or campaign.archived_at is not None:
-        return _contact_panel(request, session, contact,
-                              headers=hx_events(toast=("Pick a campaign first.", "error")))
-    _, added = svc.enroll(session, campaign.id, contact)
-    session.commit()
-    name = svc.display_name(contact)
-    message = (f"{name} added to “{campaign.name}” (To contact)." if added
-               else f"{name} is already in “{campaign.name}”.")
-    return _contact_panel(request, session, contact,
-                          headers=hx_events(toast=(message, "success"), contactsChanged=True))
+@router.get("/contacts")
+def old_contacts_page():
+    """There used to be an "All contacts" page; people are now managed inside their campaigns."""
+    return redirect("/campaigns")
 
 
 @router.post("/contacts/{contact_id}/archive")
@@ -448,7 +380,7 @@ def contact_archive(contact_id: int, session: SessionDep):
     session.add(contact)
     session.commit()
     return HTMLResponse("", headers=hx_events(
-        toast=(f"{svc.display_name(contact)} deleted from all contacts and campaigns.", "success",
+        toast=(f"{svc.display_name(contact)} deleted from every campaign.", "success",
                {"label": "Undo", "url": f"/contacts/{contact.id}/restore"}),
         contactsChanged=True, closeDrawer={"contact": contact.id}))
 
