@@ -194,12 +194,12 @@ def test_ambiguous_reply_keeps_its_text_until_you_decide(session, campaign):
     assert session.exec(select(Message).where(Message.enrollment_id == e2.id)).one().body == "Count me in."
 
 
-def test_sync_page_explains_and_saves_the_text_setting(client):
+def test_settings_explain_and_save_the_text_setting(client):
     mail_sync.save_settings({"enabled": True})
-    html = client.get("/sync").text
-    assert 'name="read_reply_text" checked' in html and "from people in Coldout" in html
+    html = client.get("/settings").text
+    assert 'name="read_reply_text" checked' in html and "people in your campaigns" in html
     assert "never stored" not in html and "never opened" in html  # the explanation matches what happens
-    client.post("/sync/settings", data={"auto": "on", "lookback_days": "14"})
+    client.post("/sync/settings", data={"lookback_days": "14"})
     assert mail_sync.load_settings()["read_reply_text"] is False
 
 

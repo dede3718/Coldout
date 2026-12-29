@@ -76,7 +76,7 @@ class ContactForm:
         if not (clean["first_name"] or clean["last_name"] or clean["email"]):
             errors["first_name"] = "Give at least a name or an email."
         if (clean["website"] or clean["sector"]) and not clean["company"]:
-            errors["company"] = "Website and sector belong to a company — add the company name."
+            errors["company"] = "Website and sector belong to a company. Add the company name."
         clean["website"] = normalize_url(clean["website"])
         clean["linkedin"] = normalize_url(clean["linkedin"])
         for f, limit in (("first_name", 100), ("last_name", 100), ("company", 200), ("role", 200)):

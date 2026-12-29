@@ -197,7 +197,7 @@ def test_saving_without_touching_old_style_examples_keeps_them(client, session, 
     session.add(campaign)
     session.commit()
     html = client.get(f"/campaigns/{campaign.id}/settings").text
-    assert "example emails you gave earlier are kept" in html and "Huber" not in html
+    assert "uses the example emails you gave earlier" in html and "Huber" not in html
     client.post(f"/campaigns/{campaign.id}/settings", data={"name": "New", "first_email": "", "follow_ups": "", "subject": ""})
     session.refresh(campaign)
     assert (campaign.example_emails, campaign.example_fidelity) == ("Dear Mr Huber", 4)
@@ -217,12 +217,12 @@ def test_why_them_moves_under_what_you_ask(client, session, campaign):
 def test_write_for_me_saves_the_page_and_fills_only_empty_boxes(client, session, campaign, writer):
     url = f"/campaigns/{campaign.id}/write-emails"
     r = client.post(url, data={"about_me": "A researcher", "subject": "Mine", "first_email": EMAIL, "max_follow_ups": "2"})
-    assert "Written ($0.014)" in r.text
+    assert "Written. Read" in r.text
     session.refresh(campaign)
     texts = email_texts.read(campaign)
     assert campaign.about_me == "A researcher" and texts.first == EMAIL and len(texts.follow_ups) == 2
     assert "Draft number 1" in writer.calls[1]["system"][1]["text"]  # the second knows what the first one said
-    assert "0 drafts" in r.text and session.exec(select(Message)).all() == []
+    assert session.exec(select(Message)).all() == []
 
 
 def test_write_for_me_needs_a_brief(client, session, writer):

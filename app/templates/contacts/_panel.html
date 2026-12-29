@@ -27,7 +27,7 @@
           <option value="{{ st.id }}" {% if st.id == enrollment.stage_id %}selected{% endif %}>{{ st.name }}</option>
           {% endfor %}
         </select>
-        <p class="hint">Here since {{ enrollment.stage_entered_at | timeago }}.
+        <p class="hint">Moved here {{ enrollment.stage_entered_at | timeago }}.
           {% if status.contacted_at %}Last contacted {{ status.contacted_at | timeago }}{% if status.follow_ups %}, {{ status.follow_ups }} of {{ status.max_follow_ups }} follow-up{{ "s" if status.max_follow_ups != 1 }} sent{% endif %}.{% endif %}
           {% if status.exhausted %}<strong>No reply after all follow-ups.</strong> You can move them on.{% endif %}
         </p>

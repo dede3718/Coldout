@@ -197,8 +197,9 @@ def test_campaign_page_shows_status_banner_and_runs_rule(client, session, campai
     contacted_days_ago(session, campaign, 1, "Recent")
     contacted_days_ago(session, campaign, 40, "Silent", follow_ups=2)
     page = client.get(f"/campaigns/{campaign.id}").text
-    assert "1 follow-up due" in page and "not replied after" in page
-    assert "No reply after follow-ups" in page and "follow-up 2/2" in page
+    assert "1 follow-up due" in page and "No reply after 2 follow-ups" in page
+    contacted = client.get(f"/campaigns/{campaign.id}", params={"stage": stage(session, campaign, "contacted").id}).text
+    assert "1 person has not replied after" in contacted
     assert "1 follow-up due" in client.get("/campaigns").text
 
 
@@ -209,8 +210,8 @@ def test_stage_tabs_show_counts_and_filter_the_list(client, session, campaign):
     contacted = stage(session, campaign, "contacted")
     page = client.get(f"/campaigns/{campaign.id}").text
     # All tab active, with total; each stage tab is a drop target with its count
-    assert re.search(r'class="stage-tab active"[^>]*data-stage-id=""', page)
-    assert re.search(rf'data-stage-id="{contacted.id}"[^>]*>\s*<span class="dot c-blue"></span>Contacted\s*<span class="tab-count[^"]*">2</span>', page)
+    assert re.search(r'<a [^>]*data-stage-id=""[^>]*aria-current="page"[^>]*>', page)
+    assert re.search(rf'data-stage-id="{contacted.id}"[^>]*>\s*<span class="go-text" data-text="Contacted">Contacted</span>\s*<span class="go-count[^"]*">2</span>', page)
     tab = client.get(f"/campaigns/{campaign.id}", params={"stage": contacted.id}).text
     assert "Older" in tab and "Newer" in tab and "Pending" not in tab
     # In Contacted, whoever has waited longest comes first
@@ -226,9 +227,9 @@ def test_rows_endpoint_refreshes_count_and_sort(client, session, campaign):
     contacted = stage(session, campaign, "contacted")
     rows = client.get(f"/campaigns/{campaign.id}/rows", params={"stage": contacted.id}).text
     assert "Bo" in rows and "Ana" not in rows
-    assert 'id="row-count" hx-swap-oob="true"' in rows and 'id="sort-select"' in rows
+    assert 'id="stage-title" hx-swap-oob="true"' in rows and 'id="sort-select"' in rows
     tabs = client.get(f"/campaigns/{campaign.id}/stage-tabs", params={"stage": contacted.id}).text
-    assert re.search(rf'class="stage-tab active"[^>]*data-stage-id="{contacted.id}"', tabs)
+    assert re.search(rf'data-stage-id="{contacted.id}"[^>]*aria-current="page"', tabs)
 
 
 def test_old_table_address_redirects_to_campaign_page(client, campaign):

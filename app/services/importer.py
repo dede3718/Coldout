@@ -347,7 +347,7 @@ class ImportResult:
         if self.updated:
             parts.append(f"{self.updated} existing updated")
         if self.skipped:
-            parts.append(f"{self.skipped} rows skipped")
+            parts.append(f"{self.skipped} row{'s' if self.skipped != 1 else ''} skipped")
         return "Import done: " + ", ".join(parts) + "."
 
 

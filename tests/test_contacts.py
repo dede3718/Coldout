@@ -298,10 +298,10 @@ def test_table_page_search_and_rows_endpoint(client, session, campaign):
     add(session, campaign, first_name="Élise", company="Café SA")
     add(session, campaign, first_name="Bo", company="Other")
     page = client.get(f"/campaigns/{campaign.id}")
-    assert page.status_code == 200 and "2 contacts" in page.text
+    assert page.status_code == 200 and re.search(r'>Everyone</span>\s*<span class="go-count[^"]*">2<', page.text)
     rows = client.get(f"/campaigns/{campaign.id}/rows", params={"q": "cafe"}).text
-    assert "Élise" in rows and "Bo" not in rows and "1 of 2" in rows
-    assert "No contacts match" in client.get(f"/campaigns/{campaign.id}/rows", params={"q": "zzz"}).text
+    assert "Élise" in rows and "Bo" not in rows 
+    assert "No one here matches “zzz”" in client.get(f"/campaigns/{campaign.id}/rows", params={"q": "zzz"}).text
 
 
 # ---- Import flow over HTTP ----------------------------------------------------------------
@@ -318,8 +318,8 @@ def test_import_flow_end_to_end(client, session, campaign):
     map_url = r.headers["location"]
     token = map_url.rsplit("/", 1)[1]
     page = client.get(map_url).text
-    assert "Check the columns" in page and "Prénom" in page and "2</span><span class=\"stat-label\">new" in page
-    assert "2 rows in the file → 2 will be imported." in page
+    assert "Check the columns" in page and "Prénom" in page and "<strong>2</strong> new people" in page
+    assert "Import 2 people" in page and "skipped" not in page
 
     # Changing the mapping re-analyses: mapping email column to "ignore" still leaves names.
     form = {"col_0": "first_name", "col_1": "last_name", "col_2": "email", "col_3": "company",
@@ -363,11 +363,11 @@ def test_import_warns_about_people_contacted_in_another_campaign(client, session
 
     map_url = upload(client, campaign, b"Name,Email\nAna,ana@x.ch\nBo,bo@x.ch\nCy,cy@x.ch\n").headers["location"]
     page = client.get(map_url).text
-    assert "You already contacted 1 of these people in “Coffee”." in page and "Import 3 contacts" in page
+    assert "You already contacted 1 of these people in “Coffee”." in page and "Import 3 people" in page
     form = {"col_0": "full_name", "col_1": "email", "strategy": "fill", "skip_contacted": "1"}
     analysis = client.post(f"{map_url}/analyse", data=form).text
-    assert "Import 2 contacts" in analysis and "2 will be imported, 1 skipped." in analysis and "checked> Leave" in analysis
+    assert "Import 2 people" in analysis and "<strong>1</strong> row skipped" in analysis and "checked> Leave" in analysis
 
     r = client.post(map_url, data=form)
-    assert "Import done: 2 contacts added to the campaign, 1 new, 1 existing updated, 1 rows skipped." in r.text
+    assert "Import done: 2 contacts added to the campaign, 1 new, 1 existing updated, 1 row skipped." in r.text
     assert {row.name for row in svc.campaign_rows(session, campaign.id)} == {"Bo", "Cy"}

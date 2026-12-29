@@ -184,4 +184,4 @@ def test_campaign_list_shows_counts(client, session, campaign):
         session.commit()
         session.add(Enrollment(campaign_id=campaign.id, contact_id=contact.id, stage_id=stage.id))
     session.commit()
-    assert "3 contacts" in client.get("/campaigns").text
+    assert "3 to contact" in client.get("/campaigns").text

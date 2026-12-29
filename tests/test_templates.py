@@ -107,9 +107,9 @@ def test_creating_with_a_deleted_template_shows_an_error(client, session):
 def test_stage_editor_adds_template_stages_and_saves_template(client, session):
     campaign = svc.create_campaign(session, {"name": "C"}, "custom")
     html = client.get(f"/campaigns/{campaign.id}/settings").text
-    assert "Add automatic stages" in html and "Interview stages" in html and "Sales stages" in html
+    assert "Add the Interview stages" in html and "Add the Sales stages" in html
     r = client.post(f"/campaigns/{campaign.id}/stages/from-template", data={"template": "interview"})
-    assert "Get back to them" in r.text and "Interview stages" not in r.text and "Sales stages" in r.text
+    assert "Get back to them" in r.text and "Add the Interview stages" not in r.text and "Add the Sales stages" in r.text
     assert json.loads(r.headers["HX-Trigger"])["toast"]["message"].startswith("Added “Get back to them”")
     r = client.post(f"/campaigns/{campaign.id}/templates", data={"name": "My flow"})
     assert "Saved as template" in r.headers["HX-Trigger"]
@@ -119,9 +119,9 @@ def test_stage_editor_adds_template_stages_and_saves_template(client, session):
     assert "<strong>My flow</strong>" not in client.get("/campaigns/new").text
 
 
-def test_complete_sales_campaign_hides_add_automatic_stages(client, session):
+def test_complete_sales_campaign_has_no_stages_to_add(client, session):
     campaign = svc.create_campaign(session, {"name": "S"}, "sales")
-    assert "Add automatic stages" not in client.get(f"/campaigns/{campaign.id}/settings").text
+    assert "Add the Sales stages" not in client.get(f"/campaigns/{campaign.id}/settings").text
 
 
 def test_drafting_is_replaced_by_outlook_note_in_all_conversation_stages(client, session, campaign, monkeypatch):

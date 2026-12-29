@@ -11,7 +11,7 @@
   <div class="drawer-scroll">
     <section class="drawer-section">
       {% if source %}
-      <label for="reuse-source" >Take people from</label>
+      <label class="pick-label" for="reuse-source">Take people from</label>
       <select id="reuse-source" name="source" hx-get="/campaigns/{{ campaign.id }}/contacts/reuse"
               hx-trigger="change" hx-target="#drawer-body" hx-swap="innerHTML">
         {% for s in sources %}

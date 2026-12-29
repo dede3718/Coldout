@@ -68,8 +68,8 @@ def test_sign_in_with_google_from_the_page(web, google, opened):
     r = web.get("/sync/google/done", params=back)
     assert r.status_code == 200 and "sam@gmail.example" in r.text and "/presence" not in r.text
     assert mailbox.current() == {"provider": "google", "address": "sam@gmail.example", "app": "Gmail"}
-    page = web.get("/sync").text
-    assert "sam@gmail.example" in page and "Change address" in page
+    page = web.get("/settings").text
+    assert "sam@gmail.example" in page and "Gmail" in page and "Work from another address" in page
     assert web.get("/sync/google/done", params=back).status_code == 400, "a sign-in can't be replayed"
 
 
@@ -106,7 +106,7 @@ def test_unticked_gmail_permission_is_explained_and_unticked_calendar_is_accepte
 def test_without_registration_the_google_button_is_off(web, monkeypatch):
     monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
     monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
-    assert "Not available yet" in web.get("/sync").text
+    assert "Google isn't available yet" in web.get("/settings").text
     assert "set up in this copy" in web.post("/sync/google").text
 
 
@@ -219,7 +219,7 @@ def test_removed_access_asks_to_sign_in_again_on_every_page(signed_in, session, 
     with pytest.raises(google_auth.SignInNeeded):
         mail_sync.run_sync(session, mailbox.open_source)
     assert "sign in again" in web.get("/campaigns").text
-    assert "Sign in again" in web.get("/sync").text
+    assert "Sign in again" in web.get("/settings").text
     signed_in.revoked = False
     mail_sync.run_sync(session, mailbox.open_source)
     assert "sign in again" not in web.get("/campaigns").text
@@ -260,7 +260,7 @@ def test_pages_say_gmail_when_working_from_gmail(signed_in, web, session, campai
     assert "Open in Gmail" in panel and "Outlook" not in panel
     assert 'data-gmail="sam@gmail.example"' in web.get("/campaigns").text
     review = web.get(f"/campaigns/{campaign.id}/review").text
-    assert "Approve &amp; next" in review and "Outlook" not in review
+    assert ">Approve</button>" in review and "Outlook" not in review
 
 
 # ---- Outlook: picking one of several addresses -----------------------------------------------------------

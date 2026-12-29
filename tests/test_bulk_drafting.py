@@ -143,13 +143,13 @@ def test_banner_and_draft_chips(client, session, campaign):
     es = people(session, campaign, 2)
     bulk(client, campaign, es)
     r = client.get(f"/campaigns/{campaign.id}/draft-job")
-    assert "2 drafts</strong> ready to review" in r.text and f'href="/campaigns/{campaign.id}/review"' in r.text
+    assert "2 drafts</strong> to review" in r.text and f'href="/campaigns/{campaign.id}/review"' in r.text
     assert events(r)["toast"]["message"] == "2 drafts ready to review."
     assert "toast" not in events(client.get(f"/campaigns/{campaign.id}/draft-job"))  # announced once
     rows = client.get(f"/campaigns/{campaign.id}/rows").text
-    assert rows.count('class="draft-chip"') == 2
+    assert rows.count('class="tag"') == 2
     page = client.get(f"/campaigns/{campaign.id}").text
-    assert "data-bulk-draft" in page and 'data-draft-cost="0.0000"' in page  # same words for everyone: free
+    assert "data-bulk-draft" in page and "data-draft-cost" not in page and "$" not in page.split("<main")[1]
 
 
 def test_banner_while_running_polls(client, session, campaign):

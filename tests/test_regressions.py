@@ -20,7 +20,7 @@ def test_campaign_count_ignores_deleted_contacts(client, session, campaign):
     gone, _ = add(session, campaign, first_name="Bo")
     client.post(f"/contacts/{gone.id}/archive")  # "Delete contact"
     assert sum(camp_svc.stage_counts(session, campaign.id).values()) == 1
-    assert "1 contact<" in client.get("/campaigns").text.replace(" ", "").replace("1contact", "1 contact")
+    assert "<span>1 to contact</span>" in client.get("/campaigns").text
 
 
 def test_deleting_a_stage_that_held_removed_or_deleted_contacts(client, session, campaign):
@@ -52,7 +52,7 @@ def test_import_summary_states_the_arithmetic(client, session, campaign, tmp_pat
     r = client.post(f"/campaigns/{campaign.id}/import",
                     files={"file": ("c.csv", io.BytesIO(csv_bytes), "text/csv")}, follow_redirects=False)
     page = client.get(r.headers["location"]).text
-    assert "3 rows in the file → 2 will be imported, 1 skipped." in page
+    assert "3 rows. Nothing is saved" in page and "Import 2 people" in page and "<strong>1</strong> row skipped" in page
 
 
 def test_context_menu_data_on_cards_and_rows(client, session, campaign):

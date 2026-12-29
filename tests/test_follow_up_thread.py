@@ -101,7 +101,7 @@ def test_review_queue_opens_follow_ups_as_replies(reply_client, session, campaig
     e2 = follow_up_due(session, campaign, msg_id="<other@x>", email="ben@x.example")
     client.post(f"/campaigns/{campaign.id}/bulk", data={"action": "draft", "ids": [str(e1.id), str(e2.id)]})
     page = client.get(f"/campaigns/{campaign.id}/review").text
-    assert "Open as reply &amp; next" in page and "data-review-open" in page
+    assert "Open as reply in Outlook" in page and "data-review-open" in page
     first = session.exec(select(Message).where(Message.status == "draft").order_by(Message.id)).first()
     r = client.post(f"/campaigns/{campaign.id}/review/{first.id}/outlook-reply")
     assert fake.calls[0][0] == "<first-123@uni.example>" and "Draft 1 of 1" in r.text

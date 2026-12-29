@@ -1,4 +1,5 @@
 """Step 3: Jev sorts replies (fake Jev, plus the real SDK against a fake network) and the "Needs you" page."""
+import re
 import json
 from datetime import timedelta
 
@@ -160,11 +161,11 @@ def test_french_reply_waits_for_you_with_jevs_suggestion(client, session, campai
     assert e.stage_id == role(session, campaign, "replied").id
     assert session.exec(select(MailEvent)).one().action == \
         "moved to Replied — needs your decision: written in French"
-    html = client.get("/inbox").text
-    assert "Avec plaisir, quand vous voulez." in html and "Waiting for you because: written in French." in html
+    html = client.get(f"/campaigns/{campaign.id}?stage={role(session, campaign, 'replied').id}").text
+    assert "Avec plaisir, quand vous voulez." in html and "Jev: agrees (95%), written in French." in html
     scheduling = role(session, campaign, "agreed")
-    assert f'class="btn btn-small btn-primary"\n                hx-post="/inbox/{e.id}/move" hx-vals=\'{{"stage_id": "{scheduling.id}"}}\'' in html
-    assert 'id="needs-you-count" >1</span>' in html  # sidebar badge
+    assert re.search(rf'class="btn btn-primary"[^>]*hx-post="/enrollments/{e.id}/move" hx-vals=\'{{"stage_id": "{scheduling.id}"}}\'', html)
+    assert "1 reply to sort" in client.get("/campaigns").text
 
 
 def test_out_of_office_found_by_jev_moves_nobody(session, campaign):
@@ -211,17 +212,17 @@ def test_ambiguous_reply_is_sorted_once_you_pick_the_campaign(session, campaign)
     assert e2.stage_id == role(session, other, "your_turn").id
 
 
-# ---- "Needs you" page --------------------------------------------------------------------------------
+# ---- Sorting replies in "Replied" --------------------------------------------------------------------------------
 
-def test_deciding_from_needs_you_moves_and_offers_undo(client, session, campaign):
+def test_sorting_a_reply_moves_and_offers_undo(client, session, campaign):
     e = contacted(session, campaign)
     mail_sync.sync_emails(session, [reply(body="Danke, gerne.")], sorter=FakeSorter(v(language="german")))
     get_back = role(session, campaign, "your_turn")
-    r = client.post(f"/inbox/{e.id}/move", data={"stage_id": str(get_back.id)})
+    r = client.post(f"/enrollments/{e.id}/move", data={"stage_id": str(get_back.id)})
     events = json.loads(r.headers["HX-Trigger"])
-    assert events["toast"]["message"] == "Moved to “Get back to them”." and events["toast"]["action"]["label"] == "Undo"
-    assert "Danke, gerne." not in r.text and "Nothing needs you right now" in r.text
-    assert 'id="needs-you-count" hx-swap-oob="true" hidden' in r.text  # sidebar badge updates too
+    assert events["toast"]["message"] == "Moved Ana to “Get back to them”." and events["toast"]["action"]["label"] == "Undo"
+    replied = client.get(f"/campaigns/{campaign.id}/rows?stage={role(session, campaign, 'replied').id}").text
+    assert events["contactsChanged"] and "Danke, gerne." not in replied and "Every reply is sorted" in replied
     session.refresh(e)
     assert e.stage_id == get_back.id
     client.post(events["toast"]["action"]["url"])
@@ -229,15 +230,15 @@ def test_deciding_from_needs_you_moves_and_offers_undo(client, session, campaign
     assert e.stage_id == role(session, campaign, "replied").id
 
 
-def test_needs_you_lists_hand_moved_and_unread_replies_too(client, session, campaign):
+def test_replied_lists_hand_moved_and_unread_replies_too(client, session, campaign):
     _, e = add(session, campaign, "Ben", "ben@x.example")
     pipeline.move_enrollments(session, [e], role(session, campaign, "replied").id)
     session.commit()
-    html = client.get("/inbox").text
+    html = client.get(f"/campaigns/{campaign.id}?stage={e.stage_id}").text
     assert "Ben" in html and "moved here by hand" in html
 
 
-def test_ambiguous_campaign_emails_are_pointed_to_from_needs_you(client, session, campaign):
+def test_ambiguous_campaign_emails_ask_which_campaign(client, session, campaign):
     from app.services import campaigns as camp_svc
     from app.services import contacts as csvc
     other = camp_svc.create_campaign(session, {"name": "Partnerships"})
@@ -245,13 +246,13 @@ def test_ambiguous_campaign_emails_are_pointed_to_from_needs_you(client, session
     csvc.enroll(session, other.id, contact)
     session.commit()
     mail_sync.sync_emails(session, [reply()])
-    html = client.get("/inbox").text
-    assert "1 email from people in several campaigns" in html and 'href="/sync"' in html
+    for page in ("/campaigns", f"/campaigns/{campaign.id}", f"/campaigns/{other.id}"):
+        html = client.get(page).text
+        assert "Partnerships" in html and 'hx-post="/sync/review/' in html, page
 
 
-def test_empty_needs_you(client):
-    html = client.get("/inbox").text
-    assert "Nothing needs you right now" in html and 'id="needs-you-count" hidden' in html
+def test_old_needs_you_address_leads_to_campaigns(client):
+    assert client.get("/inbox", follow_redirects=False).headers["location"] == "/campaigns"
 
 
 def test_panel_shows_jevs_reading_of_a_reply(client, session, campaign):

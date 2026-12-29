@@ -106,4 +106,4 @@ def sync_review(event_id: int, request: Request, session: SessionDep, enrollment
         raise HTTPException(404, "This email was already handled")
     action = mail_sync.resolve_review(session, row, int(enrollment_id) if enrollment_id.isdigit() else None,
                                       sorter=request.app.state.reply_sorter)
-    return HTMLResponse("", headers=hx_events(toast=(f"Done: {action}.", "success"), contactsChanged=True))
+    return HTMLResponse("", headers=hx_events(toast=("Done: " + action.replace(" — ", ", ") + ".", "success"), contactsChanged=True))

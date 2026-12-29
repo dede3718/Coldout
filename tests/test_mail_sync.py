@@ -278,12 +278,12 @@ def test_sync_page_connect_run_and_review_flow(sync_client, session, campaign):
     bo, eb = add(session, campaign, "Bo", "bo@coop.example")
     csvc.enroll(session, other.id, bo)
     session.commit()
-    page = sync_client.get("/sync").text
+    page = sync_client.get("/settings").text
     assert "Find my Outlook addresses" in page and "Sync now" not in page
 
     r = sync_client.post("/sync/outlook", follow_redirects=False)  # only one address: connected straight away
     assert r.status_code == 303 and mail_sync.load_settings()["enabled"]
-    assert "sam@uni.example" in sync_client.get("/sync").text
+    assert "sam@uni.example" in sync_client.get("/settings").text
 
     m1 = mail("ana@coop.example", mid="<a>"); m1.sent_at = after_join(e, 1)
     m2 = mail("bo@coop.example", mid="<b>", subject="Partnership idea"); m2.sent_at = after_join(eb, 1)
@@ -293,14 +293,14 @@ def test_sync_page_connect_run_and_review_flow(sync_client, session, campaign):
     assert report.summary() == "Email sync: 1 moved to Contacted, 1 needs your decision."
     assert mail_sync.news()["synced"] == told + 1  # open pages refresh
 
-    page = sync_client.get("/sync").text
-    assert "Needs your decision (1)" in page and "Partnership idea" in page and "moved to Contacted" in page
+    page = sync_client.get("/campaigns").text
+    assert "Partnership idea" in page and f'hx-post="/sync/review/' in page
     row = session.exec(select(MailEvent).where(MailEvent.status == "needs_review")).one()
     bo_in_other = session.exec(select(Enrollment).where(Enrollment.campaign_id == other.id)).one()
     r = sync_client.post(f"/sync/review/{row.id}", data={"enrollment_id": str(bo_in_other.id)},
                          follow_redirects=False)
-    assert r.status_code == 303
-    assert "Needs your decision" not in sync_client.get("/sync").text
+    assert r.status_code == 200 and r.text == "" and "contactsChanged" in r.headers["HX-Trigger"]
+    assert "Partnership idea" not in sync_client.get("/campaigns").text
     assert sync_client.post(f"/sync/review/{row.id}", data={"enrollment_id": "none"}).status_code == 404
 
 
@@ -313,7 +313,7 @@ def test_connect_failure_is_shown(sync_client):
 def test_there_are_no_sync_buttons(sync_client, session, campaign):
     add(session, campaign, "Ana", "ana@coop.example")
     mail_sync.save_settings({"enabled": True})
-    for page in ("/sync", f"/campaigns/{campaign.id}"):
+    for page in ("/settings", f"/campaigns/{campaign.id}"):
         html = sync_client.get(page).text
         assert "Sync now" not in html and "Sync Outlook" not in html and "/sync/run" not in html
 

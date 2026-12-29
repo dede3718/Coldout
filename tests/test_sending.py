@@ -68,7 +68,7 @@ def drain(session, mailer, now):
 
 def test_review_approve_send_through_the_pages(client, session, campaign, three):
     page = client.get(f"/campaigns/{campaign.id}/review").text
-    assert "Approve &amp; next" in page and "Open in Outlook &amp; next" not in page
+    assert ">Approve</button>" in page and "Open in Outlook" not in page
     a, b, c = three
     r = client.post(f"/campaigns/{campaign.id}/review/{a.id}/approve", data={"subject": "Hello Ana!", "body": "Edited"})
     assert "Hello Bo" in r.text
@@ -99,12 +99,19 @@ def test_take_back_makes_it_a_draft_again(client, session, campaign, three):
     assert three[0].status == "draft" and statuses(session) == []
 
 
+def test_approve_from_the_panel_keeps_the_edits_and_sends_nothing(client, session, three):
+    r = client.post(f"/messages/{three[0].id}/approve", data={"subject": "Hello Ana!", "body": "Edited"})
+    session.expire_all()
+    assert "Approved, not sent yet" in r.text and "sendingChanged" in r.headers["HX-Trigger"]
+    assert statuses(session) == ["approved"] and (three[0].subject, three[0].body) == ("Hello Ana!", "Edited")
+
+
 def test_needs_an_address_to_send_from(client, session, campaign, three):
     sending.approve(session, three[0])
     mail_sync.save_settings({"address": ""})
     r = client.post(f"/campaigns/{campaign.id}/send")
     assert "Choose the address" in r.headers["hx-trigger"] and statuses(session) == ["approved"]
-    assert "Approve &amp; next" not in client.get(f"/campaigns/{campaign.id}/review").text
+    assert ">Approve</button>" not in client.get(f"/campaigns/{campaign.id}/review").text
 
 
 def test_waits_for_a_mailbox_check_and_gives_up_after_a_while(session, campaign, three):
@@ -142,7 +149,7 @@ def test_problems_while_sending(session, campaign, three, problem, expected):
 def test_unsure_is_settled_by_you_or_by_the_sent_folder(client, session, campaign, three):
     now = ready(session, campaign, three[0], three[1])
     drain(session, Mailer(MaybeSent("?")), now)
-    assert "Not sent, please check" in client.get(f"/campaigns/{campaign.id}/sending").text
+    assert "was this email sent?" in client.get(f"/campaigns/{campaign.id}/sending").text
     row = sending.entry(session, three[0].id)
     client.post(f"/campaigns/{campaign.id}/outgoing/{row.id}/not-sent")
     assert statuses(session) == ["approved", "approved"]

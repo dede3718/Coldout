@@ -58,6 +58,7 @@
       btn.addEventListener("click", () => { el.remove(); htmx.ajax("POST", action.url, { swap: "none" }); });
       el.appendChild(btn);
     }
+    box.querySelectorAll(".toast:not(:has(button))").forEach((old) => old.remove());  // the newest message is enough
     box.appendChild(el);
     setTimeout(() => el.remove(), action ? 10000 : kind === "error" ? 7000 : 4500);
   }

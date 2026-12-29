@@ -119,7 +119,7 @@ def test_a_clear_referral_lands_in_to_contact_by_itself(client, session, campaig
     assert "Referred by" in client.get(f"/enrollments/{enrollment.id}/panel").text
     panel = client.get(f"/enrollments/{e.id}/panel").text
     assert "Referred you to" in panel and "Maria Gomez</button>" in panel and "Add as contact" not in panel
-    assert "People you were referred to" not in client.get("/inbox").text
+    assert "referred you to" not in client.get(f"/campaigns/{campaign.id}").text
     # The same reply seen again (overlapping sync) changes nothing.
     mail_sync.sync_emails(session, [reply(body=REPLY)], sorter=sorter)
     assert len(session.exec(select(Referral)).all()) == 1
@@ -134,7 +134,7 @@ def test_someone_named_without_an_address_is_added_too(client, session, campaign
     peter, enrollment, stage = referred_people(session, campaign)["Peter Lang"]
     assert peter.email is None and stage.system_role == "new" and "Referred by Ana" in peter.notes
     rows = client.get(f"/campaigns/{campaign.id}/rows").text
-    assert "No email · Referred by Ana" in rows
+    assert "Referred by Ana" in rows
     assert client.get(f"/enrollments/{enrollment.id}/panel").status_code == 200
     # Someone else naming him doesn't create a second Peter.
     _, bo = add(session, campaign, "Bo", "bo@other.example")
@@ -163,8 +163,8 @@ def test_a_less_clear_referral_waits_for_one_click(client, session, campaign, ve
     suggestion = session.exec(select(Referral)).one()
     assert (suggestion.email, suggestion.first_name, suggestion.last_name, suggestion.status) == \
         ("maria.gomez@coop.example", "Maria", "Gomez", "pending")
-    html = client.get("/inbox").text
-    assert "People you were referred to (1)" in html and "Suggested by Ana" in html
+    html = client.get(f"/campaigns/{campaign.id}").text
+    assert "Ana referred you to <strong>Maria Gomez</strong>" in html and f'hx-post="/referrals/{suggestion.id}/add"' in html
     r = client.post(f"/referrals/{suggestion.id}/add")
     assert events(r)["toast"]["message"] == "Maria Gomez added to “Coffee chain interviews” (To contact)."
     session.expire_all()
@@ -181,7 +181,8 @@ def test_people_you_took_out_are_never_put_back_by_themselves(client, session, c
     session.expire_all()
     mail_sync.sync_emails(session, [reply(body=REPLY)], sorter=FakeSorter(referral_verdict()))
     assert session.exec(select(Referral)).one().status == "pending"
-    assert "Maria" not in client.get(f"/campaigns/{campaign.id}/rows").text
+    rows = client.get(f"/campaigns/{campaign.id}/rows").text  # offered as a question, not in the list
+    assert "Ana referred you to <strong>Maria Gomez</strong>" in rows and 'data-ctx-name="Maria' not in rows
 
 
 def test_existing_contact_is_reused_not_duplicated(client, session, campaign):
@@ -213,7 +214,7 @@ def test_dismiss_and_panel_buttons(client, session, campaign):
     suggestion = session.exec(select(Referral)).one()
     r = client.post(f"/referrals/{suggestion.id}/dismiss?where=panel")
     assert r.text == "" and events(r)["toast"]["message"] == "Suggestion dismissed."
-    assert "People you were referred to" not in client.get("/inbox").text
+    assert "referred you to" not in client.get(f"/campaigns/{campaign.id}").text
     assert "Referred you to" not in client.get(f"/enrollments/{e.id}/panel").text
 
 

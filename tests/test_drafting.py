@@ -114,12 +114,12 @@ def test_panel_for_contact_without_email(client, session, campaign, monkeypatch)
     assert "Add an email address" in html and "Draft email" not in html
 
 
-def test_draft_route_shows_editor_and_cost(client, session, campaign, writer):
+def test_draft_route_shows_the_editor(client, session, campaign, writer):
     _, enrollment = add(session, campaign)
     r = client.post(f"/enrollments/{enrollment.id}/draft", data={"instruction": "mention Ghana"})
     assert r.status_code == 200
     assert 'value="Interview request 2"' in r.text and "Draft number 2." in r.text and "Open in Outlook" in r.text
-    assert "Draft written ($0.014)" in events(r)["toast"]["message"]
+    assert events(r)["toast"]["message"] == "Draft ready. Read it below."
     assert "mention Ghana" not in writer.calls[0]["user"]  # not in the campaign's email, which everyone gets
     assert "mention Ghana" in writer.calls[1]["user"]
 
@@ -143,7 +143,7 @@ def test_autosave_and_open_in_outlook(client, session, campaign, compose):
     assert compose.opened == [("ana@roastery.example", "Final subject", "Final\n\ntext")]
     session.refresh(draft)
     assert draft.status == "approved" and draft.subject == "Final subject"
-    assert "Used — waiting for it to be sent" in r.text and events(r)["toast"]["kind"] == "success"
+    assert "Opened, waiting for it to be sent" in r.text and events(r)["toast"]["kind"] == "success"
 
 
 def test_outlook_unavailable_keeps_edits_and_suggests_copy(client, session, campaign, compose):
@@ -238,21 +238,20 @@ def test_api_key_is_validated_saved_to_env_and_masked(client, tmp_path):
     assert "sk-ant-…1234" in html and key not in html
 
 
-def test_profile_and_total_cost_on_settings_page(client, session, campaign):
+def test_profile_on_settings_page_and_costs_kept_out_of_sight(client, session, campaign):
     client.post("/settings/profile", data={"sender_name": "Alex Martin"})
     _, enrollment = add(session, campaign)
     client.post(f"/enrollments/{enrollment.id}/draft")
     html = client.get("/settings").text
-    assert 'value="Alex Martin"' in html and "$0.01" in html and "1 draft written" in html
+    assert 'value="Alex Martin"' in html and "$" not in html.split("<main")[1]
+    assert drafting.total_cost(session)[0] > 0  # still recorded
     assert drafting.load_profile()["sender_name"] == "Alex Martin"
 
 
-def test_campaign_settings_show_cost_meter(client, session, campaign):
-    assert "Spent on Claude" not in client.get(f"/campaigns/{campaign.id}/settings").text
+def test_campaign_settings_show_no_costs(client, session, campaign):
     _, enrollment = add(session, campaign)
     client.post(f"/enrollments/{enrollment.id}/draft")
-    html = client.get(f"/campaigns/{campaign.id}/settings").text
-    assert "Spent on Claude in this campaign so far" in html and "(1 draft)" in html
+    assert "$" not in client.get(f"/campaigns/{campaign.id}/settings").text.split("<main")[1]
 
 
 def test_sidebar_links_to_settings(client):
@@ -286,7 +285,7 @@ def test_open_in_new_outlook_via_mail_link(client, session, campaign, compose, m
     session.refresh(draft)
     assert draft.status == "approved" and (draft.subject, draft.body) == ("Final", "Final text")
     assert compose.opened == []  # classic Outlook not involved
-    assert "Used — waiting for it to be sent" in r.text and events(r)["toast"]["kind"] == "success"
+    assert "Opened, waiting for it to be sent" in r.text and events(r)["toast"]["kind"] == "success"
 
 
 @pytest.mark.parametrize("role", ["replied", "won", "lost"])

@@ -257,7 +257,7 @@ def test_campaign_list_and_panel_show_the_meeting(client, session, campaign):
     e = agreed(session, campaign)
     sync(session, [meeting(start_in=timedelta(days=2))])
     rows = client.get(f"/campaigns/{campaign.id}/rows").text
-    assert 'class="meeting-chip"' in rows and "📅" in rows
+    assert 'class="meeting-chip"' in rows
     panel = client.get(f"/enrollments/{e.id}/panel").text
     assert "Meetings" in panel and "planned" in panel and "Interview Ana / Sam" in panel
 
@@ -270,11 +270,11 @@ def test_opening_the_campaign_applies_ended_meetings(client, session, campaign):
     assert e.stage_id == role(session, campaign, "won").id
 
 
-def test_sync_page_explains_and_saves_the_calendar_setting(client):
+def test_settings_explain_and_save_the_calendar_setting(client):
     mail_sync.save_settings({"enabled": True})
-    html = client.get("/sync").text
-    assert 'name="read_calendar" checked' in html and "never the subject" in html
-    client.post("/sync/settings", data={"auto": "on", "read_reply_text": "on", "lookback_days": "14"})
+    html = client.get("/settings").text
+    assert 'name="read_calendar" checked' in html and "for meetings with them" in html
+    client.post("/sync/settings", data={"read_reply_text": "on", "lookback_days": "14"})
     assert mail_sync.load_settings()["read_calendar"] is False
 
 

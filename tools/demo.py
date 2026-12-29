@@ -41,8 +41,7 @@ from app.services.drafting import DraftResult  # noqa: E402
 from app.services.outlook import SentEmail  # noqa: E402
 
 ADDRESS = "alex.martin@studio.example"
-ROLES = ["new", "contacted", "follow_up", "replied", "your_turn", "their_turn", "agreed", "meeting_scheduled",
-         "meeting_done", "lost"]
+ROLES = ["new", "contacted", "follow_up", "replied", "your_turn", "their_turn", "agreed", "meeting", "won", "lost"]
 # name | role | company | step (index in ROLES) | days since the last email | what they wrote
 COFFEE = """
 Ximena López|General manager|Kirinyaga Farmers Union|0||
@@ -129,7 +128,7 @@ class Claude:
     def fill(self, model, system, user):
         time.sleep(1)
         tasks = [int(n) for n in re.findall(r"^\u27e6(\d+)\u27e7 ", user.split("Tasks:\n", 1)[-1], re.M)]
-        role = re.search(r"(?im)^\W*role\W+(.+)$", user)
+        role = re.search(r"(?i)role\W+([^\"\n,]+)", user)
         role = role[1].strip().lower() if role else "part of the team"
         return DraftResult("", "", model, 0, 0, parts={n: f"As {role}, you see a part of that chain I know too little about." for n in tasks})
 
@@ -208,7 +207,7 @@ def fill(session, name, ask, about, people, subject, first, follow, language="En
             target = pipeline.role_stage(session, campaign.id, ROLES[int(step)])
             if target is not None:
                 pipeline.move_enrollments(session, [enrollment], target.id, source="sync", now=at)
-        if ROLES[int(step)] == "meeting_scheduled":
+        if ROLES[int(step)] == "meeting":
             start = (now + timedelta(days=9 + int(days))).replace(hour=9, minute=0, second=0, microsecond=0)
             session.add(Meeting(external_id=f"m{enrollment.id}|{contact.id}", contact_id=contact.id, enrollment_id=enrollment.id,
                                 start_at=start, end_at=start + timedelta(minutes=30), subject="Interview"))

@@ -210,7 +210,7 @@ def mark_opened(message_id: int, request: Request, session: SessionDep,
     session.add(draft)
     session.commit()
     return _section(request, session, _enrollment(session, draft.enrollment_id), {"toast": (
-        f"Opened in {mailbox.current()['app']}. Check it and press Send there — Coldout will notice once it's sent.", "success")})
+        f"Opened in {mailbox.current()['app']}. Check it and press Send there. Coldout will notice once it's sent.", "success")})
 
 
 @router.post("/messages/{message_id}/copied")
@@ -225,7 +225,7 @@ def mark_copied(message_id: int, request: Request, session: SessionDep,
     enrollment = _enrollment(session, draft.enrollment_id)
     message = (f"Copied. In {mailbox.current()['app']}, click Reply on their email and paste it (Ctrl+V)."
                if drafting.draft_mode(session, enrollment) == "reply"
-               else "Copied. Paste it into your email — Coldout will notice once it's sent.")
+               else "Copied. Paste it into your email. Coldout will notice once it's sent.")
     return _section(request, session, enrollment, {"toast": (message, "success")})
 
 
@@ -276,7 +276,7 @@ async def test_api_key():
         await run_in_threadpool(check)  # free call: lists models, generates nothing
     except Exception as e:
         name = type(e).__name__
-        message = ("The key was rejected — check you copied it completely." if name == "AuthenticationError"
+        message = ("The key was rejected. Check you copied it completely." if name == "AuthenticationError"
                    else f"Couldn't check the key ({name}). Check your internet connection.")
         return redirect("/settings", message, "error")
     return redirect("/settings", "The key works. You can draft emails now.")
