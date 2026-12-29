@@ -31,8 +31,8 @@ TEMPLATES = {
         ("Contacted", "open", "blue", "contacted"),
         ("Follow-up due", "open", "amber", "follow_up"),
         ("Replied", "open", "violet", "replied"),
-        ("Get back to them", "open", "pink", "your_turn"),
-        ("Waiting on them", "open", "slate", "their_turn"),
+        ("Needs reply", "open", "pink", "your_turn"),
+        ("Awaiting reply", "open", "slate", "their_turn"),
         ("Scheduling", "open", "teal", "agreed"),
         ("Interview scheduled", "open", "blue", "meeting"),
         ("Interview done", "won", "green", "won"),
@@ -43,8 +43,8 @@ TEMPLATES = {
         ("Contacted", "open", "blue", "contacted"),
         ("Follow-up due", "open", "amber", "follow_up"),
         ("Replied", "open", "violet", "replied"),
-        ("Get back to them", "open", "pink", "your_turn"),
-        ("Waiting on them", "open", "slate", "their_turn"),
+        ("Needs reply", "open", "pink", "your_turn"),
+        ("Awaiting reply", "open", "slate", "their_turn"),
         ("Call to schedule", "open", "teal", "agreed"),
         ("Call scheduled", "open", "blue", "meeting"),
         ("Call done", "open", "violet", "meeting_done"),
@@ -66,8 +66,8 @@ DEFAULT_STAGES = TEMPLATES[DEFAULT_TEMPLATE][2]
 # Generic name and kind used when a missing built-in stage is added later from the stage editor.
 ROLE_DEFAULTS = {
     "new": ("To contact", "open"), "contacted": ("Contacted", "open"), "follow_up": ("Follow-up due", "open"),
-    "replied": ("Replied", "open"), "your_turn": ("Get back to them", "open"),
-    "their_turn": ("Waiting on them", "open"), "agreed": ("Scheduling", "open"),
+    "replied": ("Replied", "open"), "your_turn": ("Needs reply", "open"),
+    "their_turn": ("Awaiting reply", "open"), "agreed": ("Scheduling", "open"),
     "meeting": ("Meeting scheduled", "open"), "meeting_done": ("Meeting done", "open"),
     "won": ("Won", "won"), "lost": ("Lost", "lost"),
 }

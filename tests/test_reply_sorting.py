@@ -220,7 +220,7 @@ def test_sorting_a_reply_moves_and_offers_undo(client, session, campaign):
     get_back = role(session, campaign, "your_turn")
     r = client.post(f"/enrollments/{e.id}/move", data={"stage_id": str(get_back.id)})
     events = json.loads(r.headers["HX-Trigger"])
-    assert events["toast"]["message"] == "Moved Ana to “Get back to them”." and events["toast"]["action"]["label"] == "Undo"
+    assert events["toast"]["message"] == "Moved Ana to “Needs reply”." and events["toast"]["action"]["label"] == "Undo"
     replied = client.get(f"/campaigns/{campaign.id}/rows?stage={role(session, campaign, 'replied').id}").text
     assert events["contactsChanged"] and "Danke, gerne." not in replied and "No replies to sort" in replied
     session.refresh(e)

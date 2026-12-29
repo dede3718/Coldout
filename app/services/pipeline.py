@@ -177,7 +177,7 @@ class PipelineStatus:
     follow_ups_due: int
     exhausted: int  # still no reply after the maximum number of follow-ups
     follow_up_stage: Stage | None
-    quiet: int = 0  # you answered, then no reply for follow_up_days ("Waiting on them" for too long)
+    quiet: int = 0  # you answered, then no reply for follow_up_days ("Awaiting reply" for too long)
     quiet_stage: Stage | None = None
 
 

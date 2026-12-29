@@ -52,3 +52,49 @@ def test_migrated_stagechange_allows_sync_source(tmp_path):
     sql = c.execute("SELECT sql FROM sqlite_master WHERE name = 'stagechange'").fetchone()[0]
     c.close()
     assert "'sync'" in sql and "ck_stagechange_source" in sql
+
+
+def test_renaming_stages_keeps_contacts_where_they_are(tmp_path):
+    """Old campaigns get "Needs reply" and "Awaiting reply"; own names stay, and downgrading undoes it."""
+    from alembic import command
+    from alembic.config import Config
+    from sqlmodel import Session, select
+
+    from app.db import BASE_DIR
+    from app.models import Contact, Enrollment, PipelineTemplate, Stage
+    from app.services import campaigns, contacts
+
+    url = f"sqlite:///{(tmp_path / 'm.db').as_posix()}"
+    run_migrations(url)
+    engine = make_engine(url)
+    with Session(engine) as s:
+        old, own = (campaigns.create_campaign(s, {"name": n}) for n in ("Old", "Own names"))
+        contact = Contact(first_name="Ana")
+        s.add(contact)
+        s.flush()
+        enrollment, _ = contacts.enroll(s, old.id, contact)
+        waiting = contacts.stage_for_role(s, old.id, "their_turn")
+        contacts.move_stage(s, enrollment, waiting.id)
+        contacts.stage_for_role(s, own.id, "your_turn").name = "My turn"
+        s.add(PipelineTemplate(name="Mine", stages=[{"name": "Needs reply", "kind": "open", "color": "pink", "role": "your_turn"}]))
+        s.commit()
+        ids = (old.id, own.id, enrollment.id, waiting.id)
+
+    def names():
+        with Session(engine) as s:
+            assert s.get(Enrollment, ids[2]).stage_id == ids[3]
+            return ({c: [x.name for x in s.exec(select(Stage).where(Stage.campaign_id == c).order_by(Stage.position))][4:6]
+                     for c in ids[:2]}, s.exec(select(PipelineTemplate)).one().stages[0]["name"])
+
+    new = ({ids[0]: ["Needs reply", "Awaiting reply"], ids[1]: ["My turn", "Awaiting reply"]}, "Needs reply")
+    assert names() == new
+    cfg = Config(str(BASE_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BASE_DIR / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", url)
+    cfg.attributes["configure_logger"] = False
+    command.downgrade(cfg, "c3d4e5f6a7b9")
+    assert names() == ({ids[0]: ["Get back to them", "Waiting on them"], ids[1]: ["My turn", "Waiting on them"]},
+                       "Get back to them")
+    run_migrations(url)
+    assert names() == new
+    engine.dispose()
