@@ -177,9 +177,10 @@ def test_nothing_goes_out_by_itself_after_a_restart(session, campaign, three):
     assert not sending.send_next(session, Mailer(), now)
 
 
-def test_changing_the_address_stops_what_was_scheduled(session, campaign, three):
+def test_disconnecting_the_address_stops_what_was_scheduled(session, campaign, three):
     now, mailer = ready(session, campaign, three[0]), Mailer()
     mail_sync.use_account(session, "outlook", "other@x.example")
+    mail_sync.disconnect(session, ME)
     drain(session, mailer, now)
     assert statuses(session) == ["approved"] and mailer.sent == []
 
@@ -332,3 +333,25 @@ def test_send_one_joins_the_emails_on_their_way(session, campaign, three):
     with pytest.raises(sending.SendError):
         sending.send_one(session, three[2])
     assert three[2].status == "draft" and statuses(session) == ["scheduled", "scheduled"]
+
+
+def test_each_campaign_sends_from_its_own_address(session, campaign, three):
+    """One address that has to wait doesn't hold up the other."""
+    mail_sync.use_account(session, "google", "other@x.example")
+    second = camp_svc.create_campaign(session, {"name": "Partners"})
+    second.send_from = "other@x.example"
+    _, e = add(session, second, "Dora", "dora@coop.example")
+    joined(session, e)
+    draft = Message(enrollment_id=e.id, direction="out", status="draft", subject="Hello Dora", body="Dear Dora")
+    session.add(draft)
+    session.commit()
+    now, mailer = utcnow(), Mailer()
+    sending.send_one(session, three[0], now)
+    sending.send_one(session, draft, now)
+    mail_sync.save_settings({"last_error": "No internet"}, ME)
+    mail_sync.save_settings({"last_sync": (now + timedelta(seconds=1)).isoformat(), "last_error": None}, "other@x.example")
+    drain(session, mailer, now + sending.UNDO_TIME)
+    assert [(m.to, m.sender) for m in mailer.sent] == [("dora@coop.example", "other@x.example")]
+    mail_sync.save_settings({"last_sync": (now + timedelta(seconds=1)).isoformat(), "last_error": None}, ME)
+    drain(session, mailer, now + sending.UNDO_TIME)
+    assert (mailer.sent[1].to, mailer.sent[1].sender) == ("ana@coop.example", ME)

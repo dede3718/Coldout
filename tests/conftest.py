@@ -67,7 +67,7 @@ class FakeCompose:
         self.opened = []
         self.error = None
 
-    def __call__(self, to, subject, body):
+    def __call__(self, to, subject, body, address=None):
         if self.error:
             raise self.error
         self.opened.append((to, subject, body))

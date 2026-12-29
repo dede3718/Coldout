@@ -50,7 +50,7 @@ def use_outlook_address(request: Request, session: SessionDep, address: Annotate
 
 def _use(session: Session, provider: str, address: str):
     mailbox.use(session, provider, address)
-    return redirect("/settings", f"Coldout now works from {address}.")
+    return redirect(CHOOSE, f"{address} is connected.")
 
 
 def _sign_in(provider: str):
@@ -84,21 +84,32 @@ def signed_in(provider: str, request: Request, session: SessionDep, state: str =
 
 
 @router.post("/sync/disconnect")
-def sync_disconnect():
-    mailbox.sign_out()
-    return redirect("/settings", "Disconnected. Your contacts and history are still here.")
+def sync_disconnect(session: SessionDep, address: Annotated[str, Form()] = ""):
+    """address: which one. Without it, the default one."""
+    address = address or mailbox.current()["address"]
+    mailbox.disconnect(session, address)
+    return redirect(CHOOSE, f"{address or 'Outlook'} is disconnected. Your contacts and history are still here.")
+
+
+@router.post("/sync/default")
+def sync_default(session: SessionDep, address: Annotated[str, Form()]):
+    mail_sync.set_default(session, address)
+    return redirect(CHOOSE, f"New campaigns now send from {address}.")
 
 
 @router.post("/sync/settings")
 def sync_settings(read_reply_text: Annotated[str, Form()] = "", read_calendar: Annotated[str, Form()] = ""):
-    mail_sync.save_settings({"read_reply_text": read_reply_text == "on", "read_calendar": read_calendar == "on"})
+    for account in mail_sync.connected() or [mail_sync.load_settings()]:
+        mail_sync.save_settings({"read_reply_text": read_reply_text == "on",
+                                 "read_calendar": read_calendar == "on" and account["calendar_granted"]},
+                                account["address"])
     return redirect("/settings", "Saved.")
 
 
 @router.post("/sync/nudge", status_code=204)
 def sync_nudge():
     """The window came back to the front: check for new emails now."""
-    if mail_sync.load_settings()["enabled"]:
+    if mail_sync.connected():
         mail_sync.nudge()
 
 

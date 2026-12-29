@@ -35,17 +35,33 @@
     </div>
   </div>
 
-  <details class="set-row" id="email" {% if choosing or (mail.enabled and mail.last_error) %}open{% endif %}>
-    <summary><strong>Email account</strong>
-      <span>{% if mail.enabled %}{{ mail.address or (mail.accounts | join(", ")) or "Your Outlook mailbox" }}
-        <span class="muted">{{ "Gmail" if mail.provider == "google" else "Outlook" }}, {% if mail.last_error %}not up to date{% elif mail.last_sync %}checked {{ mail.last_sync | fromiso | timeago }}{% else %}checking for the first time{% endif %}</span>
+  {% set problem = accounts | selectattr("last_error") | list %}
+  <details class="set-row" id="email" {% if choosing or problem %}open{% endif %}>
+    <summary><strong>Email accounts</strong>
+      <span>{% if accounts %}{{ accounts[0].address or (accounts[0].accounts | join(", ")) or "Your Outlook mailbox" }}
+        <span class="muted">{% if accounts | length > 1 %}and {{ accounts | length - 1 }} more{% endif %}{% if problem %}{{ ", " if accounts | length > 1 }}not up to date{% elif accounts | length == 1 %}{{ app_names[accounts[0].provider] }}, {% if accounts[0].last_sync %}checked {{ accounts[0].last_sync | fromiso | timeago }}{% else %}checking for the first time{% endif %}{% endif %}</span>
         {% else %}<span class="muted">Not connected yet</span>{% endif %}</span>
-      <span class="set-change">{{ "Change" if mail.enabled else "Connect" }}</span></summary>
+      <span class="set-change">{{ "Change" if accounts else "Connect" }}</span></summary>
     <div class="set-body">
-      {% if mail.enabled and mail.last_error %}<div class="form-alert" role="alert">Coldout couldn't check your email: {{ mail.last_error }}</div>{% endif %}
-      {% if mail.enabled and mail.needs_sign_in %}<form method="post" action="/sync/sign-in/{{ mail.provider }}"><button class="btn btn-primary">Sign in again</button></form>{% endif %}
-      {% if mail.enabled and not mail.address and mail.accounts | length > 1 %}<p>Coldout reads all of these mailboxes. Choose one if you only want to work from that address.</p>{% endif %}
-      <p>{{ "Work from another address:" if mail.enabled else "Connect the address you write from. Coldout sends your approved emails from it and notices the replies." }}</p>
+      {% if accounts %}
+      <ul class="accounts">
+        {% for a in accounts %}
+        <li>
+          <div><strong>{{ a.address or (a.accounts | join(", ")) or "Your Outlook mailbox" }}</strong>
+            <span class="muted">{{ app_names[a.provider] }}{% if loop.first and accounts | length > 1 %}, used for new campaigns{% endif %}{% if not a.last_error %}, {% if a.last_sync %}checked {{ a.last_sync | fromiso | timeago }}{% else %}checking for the first time{% endif %}{% endif %}</span>
+            {% if a.last_error %}<p class="draft-problem" role="alert">Coldout couldn't check this mailbox: {{ a.last_error }}</p>{% endif %}
+            {% if not a.address and a.accounts | length > 1 %}<p class="hint">Coldout reads all of these mailboxes. Choose one below to send from it.</p>{% endif %}</div>
+          <div class="actions">
+            {% if a.needs_sign_in %}<form method="post" action="/sync/sign-in/{{ a.provider }}"><button class="btn btn-primary">Sign in again</button></form>{% endif %}
+            {% if not loop.first and a.address %}<form method="post" action="/sync/default"><button class="btn btn-ghost" name="address" value="{{ a.address }}">Use for new campaigns</button></form>{% endif %}
+            <form method="post" action="/sync/disconnect" data-confirm="Disconnect {{ a.address or "Outlook" }}? Coldout stops sending from it and noticing replies to it. Your contacts, history and saved replies stay." data-confirm-ok="Disconnect">
+              <button class="btn btn-ghost btn-danger" name="address" value="{{ a.address }}">Disconnect</button></form>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <p>{{ "Connect another address. Each campaign can send from its own." if accounts else "Connect the address you write from. Coldout sends your emails from it and notices the replies." }}</p>
       <div class="actions">
         {% for s in sign_ins %}
         <form method="post" action="/sync/sign-in/{{ s.provider }}" data-submit-once><button class="btn" {% if not s.ready %}disabled{% endif %}>Sign in with {{ s.name }}</button></form>
@@ -60,8 +76,8 @@
         {% if outlook_found | length > 1 %}
         <form method="post" action="/sync/outlook/use" class="actions">
           {% for a in outlook_found %}
-          {% set in_use = mail.enabled and mail.provider == "outlook" and a == mail.address %}
-          <button class="btn" name="address" value="{{ a }}" {% if in_use %}disabled{% endif %}>{{ a }}{% if in_use %} (in use){% endif %}</button>
+          {% set in_use = accounts | selectattr("address", "equalto", a) | selectattr("provider", "equalto", "outlook") | list %}
+          <button class="btn" name="address" value="{{ a }}" {% if in_use %}disabled{% endif %}>{{ a }}{% if in_use %} (connected){% endif %}</button>
           {% endfor %}
         </form>
         {% else %}
@@ -76,11 +92,6 @@
         <label class="check"><input type="checkbox" name="read_calendar" {% if mail.read_calendar %}checked{% endif %}> Meetings with my contacts, to update their stage</label>
         <button class="btn">Save</button>
       </form>
-      {% if mail.enabled %}
-      <form method="post" action="/sync/disconnect" data-confirm="Disconnect this address? Coldout stops sending and noticing replies. Your contacts, history and saved replies stay." data-confirm-ok="Disconnect">
-        <button class="btn btn-ghost btn-danger">Disconnect</button>
-      </form>
-      {% endif %}
     </div>
   </details>
 

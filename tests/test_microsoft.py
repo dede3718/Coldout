@@ -104,7 +104,7 @@ def connected(microsoft, session):
     return microsoft
 
 
-def test_sign_in_from_the_page_and_leaving_google_behind(web, signed_in, microsoft, opened):  # noqa: F811
+def test_sign_in_from_the_page_next_to_google(web, signed_in, microsoft, opened):  # noqa: F811
     page = web.get("/settings").text
     assert "Sign in with Google" in page and "Sign in with Microsoft" in page and "look back" not in page
     web.post("/sync/sign-in/microsoft")
@@ -113,11 +113,16 @@ def test_sign_in_from_the_page_and_leaving_google_behind(web, signed_in, microso
     assert "ReadWrite" not in asked["scope"]
     r = web.get("/sync/microsoft/done", params={"state": asked["state"], "code": "one-time"})
     assert r.status_code == 200 and ME in r.text
-    assert mailbox.current() == {"provider": "microsoft", "address": ME, "app": "Outlook"}
-    assert mail_sync.load_settings()["read_calendar"] is True
-    assert signed_in.revoked and not google_auth.account._token_file().exists()
+    assert [(a["address"], a["app"]) for a in mailbox.connected()] == [("sam@gmail.example", "Gmail"), (ME, "Outlook")]
+    assert mail_sync.load_settings(ME)["read_calendar"] is True and not signed_in.revoked
+    page = web.get("/settings").text
+    assert "sam@gmail.example" in page and ME in page and "Use for new campaigns" in page
+    web.post("/sync/default", data={"address": ME})
+    assert mailbox.current()["address"] == ME
+    web.post("/sync/disconnect", data={"address": ME})
+    assert not microsoft_auth.account.of(ME)._token_file().exists() and mailbox.current()["address"] == "sam@gmail.example"
     web.post("/sync/disconnect")
-    assert not microsoft_auth.account._token_file().exists() and not mail_sync.load_settings()["enabled"]
+    assert signed_in.revoked and mailbox.connected() == []
 
 
 def test_blocked_by_the_organisation_points_to_classic_outlook(web, microsoft, opened):  # noqa: F811
@@ -133,12 +138,12 @@ def test_unknown_sign_in(web):  # noqa: F811
 
 def test_the_new_refresh_token_is_kept(connected):
     for _ in range(2):
-        microsoft_auth.account._access["until"] = 0.0
+        microsoft_auth.account.of(ME)._access["until"] = 0.0
         with mailbox.open_source() as source:
             assert list(source.sent_since(utcnow())) == []
-    assert microsoft_auth.account._refresh_token() == connected.refresh == "refresh-3"
+    assert microsoft_auth.account.of(ME)._refresh_token() == connected.refresh == "refresh-3"
     connected.refresh = "refresh-9"  # access removed
-    microsoft_auth.account._access["until"] = 0.0
+    microsoft_auth.account.of(ME)._access["until"] = 0.0
     with mailbox.open_source() as source, pytest.raises(oauth.SignInNeeded):
         list(source.sent_since(utcnow()))
 

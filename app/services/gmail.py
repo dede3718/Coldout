@@ -121,6 +121,7 @@ class GmailSource:
     def __init__(self, address: str):
         self.address = address
         self.last_calendar_read_ok = False
+        self._google = google.of(address)
         self._client = google.http()
         self._cache: dict[tuple, dict] = {}  # emails never change, so overlapping syncs don't fetch them again
 
@@ -134,7 +135,7 @@ class GmailSource:
         self.close()
 
     def _get(self, url: str, **params) -> dict:
-        return google.request(self._client, "GET", url, params=params)
+        return self._google.request(self._client, "GET", url, params=params)
 
     def _pages(self, url: str, key: str, **params) -> Iterator[dict]:
         while True:
@@ -235,13 +236,13 @@ def compose_url(address: str, to: str, subject: str = "", body: str = "") -> str
     return "https://mail.google.com/mail/?" + urlencode(fields, quote_via=quote)
 
 
-def _find(client, message_id: str | None) -> dict:
+def _find(account, client, message_id: str | None) -> dict:
     """The email with this Message-ID in your Gmail, or {}."""
     if not message_id:
         return {}
-    found = google.request(client, "GET", f"{GMAIL}/messages", params={
+    found = account.request(client, "GET", f"{GMAIL}/messages", params={
         "q": f"rfc822msgid:{message_id.strip('<> ')}", "maxResults": 1}).get("messages", [])
-    return google.request(client, "GET", f"{GMAIL}/messages/{found[0]['id']}", params={
+    return account.request(client, "GET", f"{GMAIL}/messages/{found[0]['id']}", params={
         "format": "metadata", "metadataHeaders": ["Subject", "References"]}) if found else {}
 
 
@@ -274,10 +275,11 @@ def open_reply(address: str, original_message_id: str | None, to: str, subject: 
                open_link=webbrowser.open) -> bool:
     """Put a follow-up as a draft in the conversation of your earlier email and open that conversation.
     Without an earlier email: a filled-in new email. Returns True if it is in the conversation. Never sends."""
+    account = google.of(address)
     with google.http() as client:
-        original = _find(client, original_message_id)
+        original = _find(account, client, original_message_id)
         if original:
-            google.request(client, "POST", f"{GMAIL}/drafts", json={
+            account.request(client, "POST", f"{GMAIL}/drafts", json={
                 "message": _build(address, to, subject, body, original_message_id, original)})
     if not original:
         open_link(compose_url(address, to, subject, body))
@@ -289,9 +291,10 @@ def open_reply(address: str, original_message_id: str | None, to: str, subject: 
 def send_email(to: str, subject: str, body: str, address: str, original_id: str | None = None,
                answers_them: bool = False) -> None:
     """Send one approved email."""
+    account = google.of(address)
     with google.http() as client:
-        original = _find(client, original_id)
+        original = _find(account, client, original_id)
         if answers_them and not original:
             raise RefusedEmail("Couldn't find their email in Gmail to answer it.")
-        google.request(client, "POST", f"{GMAIL}/messages/send", sending=True,
-                            json=_build(address, to, subject, body, original_id, original))
+        account.request(client, "POST", f"{GMAIL}/messages/send", sending=True,
+                        json=_build(address, to, subject, body, original_id, original))

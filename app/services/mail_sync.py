@@ -22,6 +22,7 @@ import traceback
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
+from sqlalchemy import update
 from sqlmodel import Session, select
 
 from app.models import AiCall, Campaign, Contact, Enrollment, Judgment, MailEvent, Meeting, Message, Stage, utcnow
@@ -45,55 +46,131 @@ _lock = threading.Lock()
 
 # ---- Settings (small JSON file; per-machine, not per-campaign) --------------------------------
 
+# What is kept for each connected address. The section "mail_accounts" holds them by address, plus which one is the
+# default: {"default": address, "accounts": {address: {...}}}. A disconnected one stays, switched off.
 DEFAULTS = {"enabled": False,
-            # The one address Coldout works from (see mailbox.py). "" = every mailbox in Outlook (older setups).
+            # The address (see mailbox.py). "" = every mailbox in Outlook (older setups).
             "provider": "outlook", "address": "", "needs_sign_in": False,
-            # Planned meetings from an address used before: they're not in the new calendar, but still on.
-            "other_calendar": [],
             "cursor": None, "cursor_in": None,
             "last_sync": None,
             "last_error": None, "last_report": None, "accounts": [], "outbox_waiting": 0,
             # Read the text of replies from Coldout contacts (needed for Jev). Never other people's emails.
             "read_reply_text": True, "text_backfill_done": False,
             # Look in the Outlook calendar for meetings with Coldout contacts (attendee lists only otherwise).
-            "read_calendar": True}
+            "read_calendar": True,
+            # Whether you allowed that when signing in (Google lets people untick it).
+            "calendar_granted": True}
 
 
-def load_settings() -> dict:
-    return settings_store.load("outlook_sync", DEFAULTS)
+def _accounts(stored: dict) -> dict:
+    if stored:
+        return stored
+    before = settings_store.load("outlook_sync", {})  # from when there could only be one
+    return {"default": before.get("address", ""), "accounts": {before.get("address", ""): before} if before else {}}
 
 
-def save_settings(values: dict) -> dict:
-    return settings_store.save("outlook_sync", values, DEFAULTS)
+def load_settings(address: str | None = None) -> dict:
+    """What is known about this connected address, or about the default one."""
+    stored = _accounts(settings_store.load("mail_accounts", {}))
+    address = stored["default"] if address is None else address
+    return {**DEFAULTS, "address": address, **stored["accounts"].get(address, {})}
 
 
-def _account(settings: dict) -> tuple[str, str]:
-    return settings["provider"], settings["address"]
+def save_settings(values: dict, address: str | None = None) -> dict:
+    """Change settings of this address, or of the default one. A new "address" in the values renames it."""
+    def edit(stored: dict) -> dict:
+        stored = _accounts(stored)
+        key = stored["default"] if address is None else address
+        kept = dict(stored["accounts"])
+        mine = {**DEFAULTS, "address": key, **kept.pop(key, {}), **values}
+        kept[mine["address"]] = mine
+        return {"default": mine["address"] if key == stored["default"] else stored["default"], "accounts": kept}
+    settings_store.change("mail_accounts", edit)
+    return load_settings(values.get("address", address))
+
+
+def connected() -> list[dict]:
+    """The settings of every connected address, the default one first."""
+    stored = _accounts(settings_store.load("mail_accounts", {}))
+    on = [{**DEFAULTS, "address": key, **a} for key, a in stored["accounts"].items() if a.get("enabled")]
+    return sorted(on, key=lambda a: a["address"] != stored["default"])
+
+
+def campaign_settings(campaign: Campaign) -> dict:
+    """The address this campaign sends from, connected or not."""
+    return load_settings(campaign.send_from or None)
+
+
+def _keep_campaigns(session: Session, address: str) -> None:
+    """Another default is coming: campaigns that used this one until now keep it, and so do its meetings."""
+    if address:
+        session.execute(update(Campaign).where(Campaign.send_from == "").values(send_from=address))
+        session.execute(update(Meeting).where(Meeting.account == "").values(account=address))
+        session.commit()
 
 
 def use_account(session: Session, provider: str, address: str, read_calendar: bool | None = None) -> None:
-    """Work from this address from now on. Contacts, stages and history stay as they are."""
-    old, address = load_settings(), address.strip().lower()
+    """Connect this address, next to the ones already connected. Contacts, stages and history stay as they are."""
+    address = address.strip().lower()
+    old = load_settings()
+    if old["address"] == "" and old["enabled"] and old["provider"] == "outlook" and (
+            [a.lower() for a in old["accounts"]] == [address] or provider == "outlook"):
+        # An older setup, which read all of Outlook: from now on it's this address, read afresh if there were others.
+        same = [a.lower() for a in old["accounts"]] == [address]
+        save_settings({"address": address, **({} if same else _AFRESH)})
+        old = load_settings()
+    before = load_settings(address)
     values = {"enabled": True, "provider": provider, "address": address, "accounts": [address],
               "needs_sign_in": False, "last_error": None}
+    if old["enabled"]:  # what Coldout may read is one choice for all addresses
+        values.update(read_reply_text=old["read_reply_text"], read_calendar=old["read_calendar"])
     if read_calendar is not None:
-        values["read_calendar"] = read_calendar
-    same = _account(old) == (provider, address) or (
-        _account(old) == ("outlook", "") and provider == "outlook"
-        and [a.lower() for a in old["accounts"]] == [address])
-    if not same:  # a different mailbox: read it from the start of the look-back period
-        planned = session.exec(select(Meeting.external_id).where(Meeting.status == "scheduled")).all()
-        values.update(cursor=None, cursor_in=None, last_sync=None, last_report=None, text_backfill_done=False,
-                      outbox_waiting=0, other_calendar=sorted(planned))
-    save_settings(values)
+        values.update(calendar_granted=read_calendar, read_calendar=read_calendar and values.get("read_calendar", True))
+    if before["provider"] != provider:
+        values.update(_AFRESH)
+    if old["enabled"] and old["address"] != address:
+        _keep_campaigns(session, old["address"])
+    save_settings(values, address)
+    if not old["enabled"]:
+        _set_default(address)
     announce("account")
     nudge(force=True)
+
+
+_AFRESH = {"cursor": None, "cursor_in": None, "last_sync": None, "last_report": None, "text_backfill_done": False,
+           "outbox_waiting": 0}
+
+
+def _set_default(address: str) -> None:
+    settings_store.change("mail_accounts", lambda stored: {**_accounts(stored), "default": address})
+
+
+def set_default(session: Session, address: str) -> None:
+    """New campaigns send from this address. The existing ones keep theirs."""
+    old = load_settings()
+    if address != old["address"] and load_settings(address)["enabled"]:
+        _keep_campaigns(session, old["address"])
+        _set_default(address)
+
+
+def disconnect(session: Session, address: str) -> None:
+    """Stop using this address. Its campaigns don't silently send from another one: they ask you to choose."""
+    save_settings({"enabled": False, "needs_sign_in": False, "last_error": None, "outbox_waiting": 0}, address)
+    others = connected()
+    if others and load_settings()["address"] == address:
+        _keep_campaigns(session, address)
+        _set_default(others[0]["address"])
+    announce("account")
 
 
 def _log_problem(what: str, e: Exception) -> None:
     """Where it went wrong, without the error's own text: that can contain names, addresses or subjects."""
     place = " < ".join(f"{f.name}:{f.lineno}" for f in reversed(traceback.extract_tb(e.__traceback__)[-4:]))
     log.error("%s: %s at %s", what, type(e).__name__, place)
+
+
+def _account(settings: dict) -> tuple:
+    return settings["enabled"], settings["provider"], settings["address"]
 
 
 # ---- Telling open pages that something changed (see presence.py) --------------------------------
@@ -448,7 +525,7 @@ def _narrow_down(session: Session, contact: Contact, options: list, subject: str
 
 
 def _process(session: Session, contact: Contact, at: datetime, direction: str, email, report: SyncReport,
-             sorter=None) -> None:
+             sorter=None, account: str = "") -> None:
     """One email to or from one contact, saved in one go."""
     key = f"{direction}:{email.external_id}|{contact.id}"
     existing = session.exec(select(MailEvent).where(MailEvent.external_id == key)).first()
@@ -477,6 +554,9 @@ def _process(session: Session, contact: Contact, at: datetime, direction: str, e
     if waiting or other:
         possible, elsewhere = _narrow_down(session, contact, waiting + other, email.subject, direction)
         waiting, other = [o for o in waiting if o in possible], [o for o in other if o in possible]
+    if len(waiting) > 1 and account:  # still several: the one that sends from the address this email was to or from
+        here = [o for o in waiting if campaign_settings(session.get(Campaign, o[0].campaign_id))["address"] == account]
+        waiting = here if len(here) == 1 else waiting
     if len(waiting) == 1:
         enrollment, stage = waiting[0]
         outcome, record.action = APPLY[direction](
@@ -509,7 +589,8 @@ def _process(session: Session, contact: Contact, at: datetime, direction: str, e
     session.commit()
 
 
-def sync_emails(session: Session, emails, report: SyncReport | None = None, sorter=None) -> SyncReport:
+def sync_emails(session: Session, emails, report: SyncReport | None = None, sorter=None,
+                account: str = "") -> SyncReport:
     """Process sent and received emails together, oldest first. Safe to repeat with overlapping batches.
 
     An email that can't be processed is left untouched for the next sync and doesn't stop the others.
@@ -524,7 +605,7 @@ def sync_emails(session: Session, emails, report: SyncReport | None = None, sort
                 continue  # not a contact: nothing about this email is stored
             before = replace(report, names=list(report.names))
             try:
-                _process(session, contact, at, direction, email, report, sorter)
+                _process(session, contact, at, direction, email, report, sorter, account)
             except Exception as e:
                 session.rollback()
                 _log_problem(f"An email ({direction}) couldn't be processed", e)
@@ -552,18 +633,20 @@ def resolve_review(session: Session, event: MailEvent, enrollment_id: int | None
 
 
 class AccountChanged(RuntimeError):
-    """Another address was chosen while this sync was running: its result is dropped, the next one starts fresh."""
+    """This address was disconnected or connected another way while its sync was running: the result is dropped."""
 
     def __init__(self):
         super().__init__("The email account was changed during the sync.")
 
 
-def run_sync(session: Session, source_factory, now: datetime | None = None, sorter=None) -> SyncReport:
-    """One full sync (sent, received, calendar). source_factory() returns a MailSource."""
+def run_sync(session: Session, source_factory, now: datetime | None = None, sorter=None,
+             address: str | None = None) -> SyncReport:
+    """One full sync (sent, received, calendar) of this connected address, or of the default one. source_factory() returns a MailSource."""
     if not _lock.acquire(blocking=False):
         raise RuntimeError("A sync is already running.")
     try:
-        settings = load_settings()
+        settings = load_settings(address)
+        address = settings["address"]
         now = now or utcnow()
         first_window = now - LOOK_BACK
         cursor_out, cursor_in = _parse(settings["cursor"]), _parse(settings["cursor_in"])
@@ -582,16 +665,15 @@ def run_sync(session: Session, source_factory, now: datetime | None = None, sort
                 outbox = source.outbox_count() if hasattr(source, "outbox_count") else 0
                 cal_since, cal_until = now - calendar_sync.WINDOW_BACK, now + calendar_sync.WINDOW_AHEAD
                 meetings = (list(source.meetings_between(cal_since, cal_until, known))
-                            if settings["read_calendar"] and hasattr(source, "meetings_between") else None)
-            if _account(load_settings()) != _account(settings):
+                            if settings["read_calendar"] and settings["calendar_granted"] and hasattr(source, "meetings_between") else None)
+            if _account(load_settings(address)) != _account(settings):
                 raise AccountChanged()
-            report = sync_emails(session, sent + received, sorter=sorter)
+            report = sync_emails(session, sent + received, sorter=sorter, account=address)
             if meetings is not None:
                 # Only treat missing meetings as removed if the calendar really opened (a failed read looks empty).
                 read_ok = getattr(source, "last_calendar_read_ok", None)
-                keep = set(settings["other_calendar"])
                 report.calendar = calendar_sync.sync_meetings(session, meetings, cal_since, cal_until, now,
-                                                              check_removed=read_ok is None or read_ok, keep=keep)
+                                                              check_removed=read_ok is None or read_ok, account=address)
         except AccountChanged:
             raise
         except Exception as e:
@@ -599,7 +681,7 @@ def run_sync(session: Session, source_factory, now: datetime | None = None, sort
             if not isinstance(e, MailUnavailable):
                 _log_problem("The sync failed", e)
             save_settings({"last_error": str(e) or type(e).__name__, "last_sync": now.isoformat(),
-                           "needs_sign_in": isinstance(e, SignInNeeded)})
+                           "needs_sign_in": isinstance(e, SignInNeeded)}, address)
             raise
         report.outlook_just_started = just_started
         newest_out = max((e.sent_at for e in sent), default=cursor_out or since_out)
@@ -608,14 +690,12 @@ def run_sync(session: Session, source_factory, now: datetime | None = None, sort
         if report.failed_at:  # read from there again next time, but not for ever
             retry_from = max(report.failed_at, now - RETRY_FAILED)
             newest_out, newest_in = min(newest_out, retry_from), min(newest_in, retry_from)
-        if _account(load_settings()) != _account(settings):  # switched meanwhile: these dates aren't about the new one
+        if _account(load_settings(address)) != _account(settings):  # switched meanwhile: these dates aren't about the new one
             raise AccountChanged()
         save_settings({"cursor": newest_out.isoformat(), "cursor_in": newest_in.isoformat(),
                        "last_sync": now.isoformat(), "last_error": None, "needs_sign_in": False,
                        "last_report": report.summary(), "accounts": accounts, "outbox_waiting": outbox,
-                       "other_calendar": sorted(set(settings["other_calendar"])
-                                                - (report.calendar.seen if report.calendar else set())),
-                       "text_backfill_done": settings["text_backfill_done"] or read_text})
+                       "text_backfill_done": settings["text_backfill_done"] or read_text}, address)
         if report.changed():
             announce("synced")
         return report
@@ -663,8 +743,8 @@ _forced = threading.Event()
 
 def nudge(force: bool = False) -> None:
     """Sync now instead of at the next turn (you came back to the window, or changed the address)."""
-    last = _parse(load_settings()["last_sync"])
-    if force or last is None or utcnow() - last >= NUDGE_GAP:
+    checked = [_parse(a["last_sync"]) for a in connected()]
+    if force or any(last is None or utcnow() - last >= NUDGE_GAP for last in checked):
         _forced.set()
         _wake.set()
 
@@ -677,13 +757,50 @@ class _Stop(threading.Event):
 
 def start_background(engine, source_factory, check_every: float = 15.0,
                      first_check: float = 5.0, sorter=None) -> threading.Event:
-    """While an account is connected: sync every 2 minutes, and right away after nudge(). Keeps the connection
-    open: background Outlook quits when nothing holds it, and then never downloads new mail.
+    """Sync every connected address, one after the other, every 2 minutes and right away after nudge().
+    source_factory(address) opens its mailbox. Keeps the connections open: background Outlook quits when nothing holds it, and then never downloads new mail.
     """
     stop = _Stop()
 
+    keepers: dict[str, tuple] = {}     # address -> (open mailbox, opened at, provider)
+    retry_at: dict[str, float] = {}    # address -> when to try opening it again
+    asked: set[str] = set()            # addresses to check as soon as possible
+
+    def close(address: str) -> None:
+        source = keepers.pop(address)[0]
+        try:
+            source.close()
+        except Exception:
+            pass
+
+    def check(settings: dict) -> None:
+        address = settings["address"]
+        last = _parse(settings["last_sync"])
+        due = address in asked or last is None or utcnow() - last >= AUTO_INTERVAL
+        if is_running() or (address in keepers and not due):
+            return
+        if address not in keepers:
+            if address not in asked and time.monotonic() < retry_at.get(address, 0):
+                return
+            try:
+                keepers[address] = (source_factory(address), time.monotonic(), settings["provider"])
+            except Exception as e:
+                asked.discard(address)
+                retry_at[address] = time.monotonic() + (60 if check_every >= 1 else check_every)
+                save_settings({"last_error": str(e), "needs_sign_in": isinstance(e, SignInNeeded)}, address)
+                return
+        if not due:
+            return
+        asked.discard(address)
+        source, opened_at, _provider = keepers[address]
+        just_opened = getattr(source, "started_now", False) and time.monotonic() - opened_at < 90
+        try:
+            with Session(engine) as session:
+                run_sync(session, lambda: _Borrowed(source, just_opened), sorter=sorter, address=address)
+        except Exception:  # Outlook may have been closed: reconnect next time
+            close(address)
+
     def loop():
-        keeper, opened_at, account = None, 0.0, None
         wait = first_check
         while True:
             _wake.wait(wait)
@@ -691,39 +808,19 @@ def start_background(engine, source_factory, check_every: float = 15.0,
             if stop.is_set():
                 break
             wait = check_every
-            settings = load_settings()
-            if keeper is not None and (not settings["enabled"] or _account(settings) != account):
-                keeper.close()
-                keeper = None
-            if not settings["enabled"]:
-                continue
-            forced = _forced.is_set()
-            last = _parse(settings["last_sync"])
-            due = forced or last is None or utcnow() - last >= AUTO_INTERVAL
-            if is_running() or (keeper is not None and not due):
-                continue
-            if keeper is None:
-                try:
-                    keeper, opened_at, account = source_factory(), time.monotonic(), _account(settings)
-                except Exception as e:
-                    save_settings({"last_error": str(e)})
-                    wait = max(check_every, 60.0) if check_every >= 1 else check_every
-                    continue
-            if not due:
-                continue
-            _forced.clear()
-            just_opened = getattr(keeper, "started_now", False) and time.monotonic() - opened_at < 90
-            try:
-                with Session(engine) as session:
-                    run_sync(session, lambda: _Borrowed(keeper, just_opened), sorter=sorter)
-            except Exception:
-                try:  # Outlook may have been closed: reconnect next time
-                    keeper.close()
-                except Exception:
-                    pass
-                keeper = None
-        if keeper is not None:
-            keeper.close()
+            live = {a["address"]: a for a in connected()}
+            for address in [k for k, (_s, _t, provider) in keepers.items()
+                            if k not in live or live[k]["provider"] != provider]:
+                close(address)
+            if _forced.is_set() and live:
+                _forced.clear()
+                asked.update(live)
+            asked.intersection_update(live)
+            for settings in live.values():
+                if not stop.is_set():
+                    check(settings)
+        for address in list(keepers):
+            close(address)
 
     threading.Thread(target=loop, name="email-auto-sync", daemon=True).start()
     return stop

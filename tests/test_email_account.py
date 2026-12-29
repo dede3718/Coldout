@@ -10,8 +10,9 @@ from sqlmodel import select
 
 from app import presence
 from app.main import create_app
-from app.models import Enrollment, MailEvent, Meeting, Message, StageChange, utcnow
-from app.services import gmail, google_auth, mail_sync, mailbox, oauth, outlook, pipeline, settings_store
+from app.models import Campaign, Enrollment, MailEvent, Meeting, Message, StageChange, utcnow
+from app.services import (campaigns as camp_svc, contacts as csvc, gmail, google_auth, mail_sync, mailbox, oauth,
+                          outlook, pipeline, sending, settings_store)
 from app.services.outlook import CalendarMeeting, OutlookComSource, OutlookUnavailable, ReceivedEmail, SentEmail
 from tests.fake_google import FakeGoogle, draft_email, gmail_message
 from tests.test_mail_sync import FakeOutlook, add, role
@@ -67,16 +68,17 @@ def test_sign_in_with_google_from_the_page(web, google, opened):
     assert google.asked["redirect_uri"].startswith("http://127.0.0.1:") and google.asked["access_type"] == "offline"
     r = web.get("/sync/google/done", params=back)
     assert r.status_code == 200 and "sam@gmail.example" in r.text and "/presence" not in r.text
-    assert mailbox.current() == {"provider": "google", "address": "sam@gmail.example", "app": "Gmail"}
+    assert mailbox.current() == {"provider": "google", "address": "sam@gmail.example", "app": "Gmail",
+                                 "connected": True}
     page = web.get("/settings").text
-    assert "sam@gmail.example" in page and "Gmail" in page and "Work from another address" in page
+    assert "sam@gmail.example" in page and "Gmail" in page and "Connect another address" in page
     assert web.get("/sync/google/done", params=back).status_code == 400, "a sign-in can't be replayed"
 
 
 def test_the_saved_sign_in_is_encrypted_and_not_in_the_settings_file(signed_in):
-    assert b"refresh-secret" not in google_auth.account._token_file().read_bytes()
+    assert b"refresh-secret" not in google_auth.account.of("sam@gmail.example")._token_file().read_bytes()
     assert "refresh-secret" not in settings_store.PATH.read_text(encoding="utf-8")
-    assert google_auth.account._refresh_token() == "refresh-secret"
+    assert google_auth.account.of("sam@gmail.example")._refresh_token() == "refresh-secret"
 
 
 @pytest.mark.parametrize("change,message", [
@@ -326,35 +328,93 @@ def test_outlook_emails_open_from_the_chosen_address():
     assert calls == [(64209, 0, 8, 0, "ole:b@x.example")]
 
 
-# ---- Switching ---------------------------------------------------------------------------------------------
+# ---- Several addresses --------------------------------------------------------------------------------------
 
-def test_switching_starts_reading_afresh_and_keeps_planned_meetings(session, campaign):
+A, B = "a@x.example", "b@x.example"
+
+
+def two(session, campaign):
+    """a@x.example was there first, so the campaign keeps it. Then b@x.example is connected too."""
+    mail_sync.use_account(session, "outlook", A)
+    mail_sync.use_account(session, "google", B)
+    session.refresh(campaign)
+
+
+def test_a_second_address_joins_and_campaigns_keep_theirs(session, campaign):
+    two(session, campaign)
+    assert [(a["address"], a["default"]) for a in mailbox.connected()] == [(A, True), (B, False)]
+    assert campaign.send_from == A
+    mail_sync.set_default(session, B)
+    new = camp_svc.create_campaign(session, {"name": "New"})
+    session.refresh(campaign)
+    assert (mailbox.for_campaign(campaign)["address"], mailbox.for_campaign(new)["address"]) == (A, B)
+
+
+def test_disconnecting_one_leaves_the_others_and_never_changes_the_sender(session, campaign):
+    two(session, campaign)
+    mailbox.disconnect(session, A)
+    assert [a["address"] for a in mailbox.connected()] == [B] and mailbox.current()["address"] == B
+    session.refresh(campaign)
+    assert not sending.can_send(campaign)
+    with pytest.raises(sending.SendError, match="isn't connected any more"):
+        sending.send_approved(session, campaign.id)
+
+
+def test_each_address_keeps_its_own_place_and_meetings(session, campaign):
     _, ana = add(session, campaign, "Ana", "ana@coop.example")
     joined(session, ana)
     start = utcnow() + timedelta(days=2)
-    first = FakeOutlook()
+    first, second = FakeOutlook(), FakeOutlook()
     first.meetings_between = lambda *a: [CalendarMeeting("m1", start, start + timedelta(hours=1), "Interview", ["ana@coop.example"])]
-    mail_sync.use_account(session, "outlook", "old@x.example")
-    mail_sync.run_sync(session, first)
-    assert mail_sync.load_settings()["cursor"]
-
-    mail_sync.use_account(session, "outlook", "old@x.example")
-    assert mail_sync.load_settings()["cursor"], "choosing the same address again changes nothing"
-    mail_sync.use_account(session, "outlook", "new@x.example")
-    s = mail_sync.load_settings()
-    assert s["cursor"] is None and s["last_sync"] is None and len(s["other_calendar"]) == 1
-
-    second = FakeOutlook()
-    second.meetings_between = lambda *a: []  # the new address has an empty calendar
-    mail_sync.run_sync(session, second)
-    session.refresh(ana)
-    assert session.exec(select(Meeting)).one().status == "scheduled"
-    assert ana.stage_id == role(session, campaign, "meeting").id
+    second.meetings_between = lambda *a: []
+    two(session, campaign)
+    mail_sync.run_sync(session, first, address=A)
+    assert mail_sync.load_settings(A)["cursor"] and mail_sync.load_settings(B)["cursor"] is None
+    mail_sync.run_sync(session, second, address=B)
     assert second.asked_since < utcnow() - timedelta(days=13)
-
-    mail_sync.run_sync(session, first)  # the meeting is in this calendar too: from now on it counts here
-    mail_sync.run_sync(session, second)
+    assert session.exec(select(Meeting)).one().status == "scheduled", "it isn't in the other calendar, and that's fine"
+    first.meetings_between = lambda *a: []
+    mail_sync.run_sync(session, first, address=A)
     assert session.exec(select(Meeting)).one().status == "gone"
+
+
+def test_an_unclear_reply_belongs_to_the_campaign_of_that_address(session, campaign):
+    two(session, campaign)
+    other = camp_svc.create_campaign(session, {"name": "Partners"})
+    other.send_from = B
+    contact, first = add(session, campaign, "Ana", "ana@coop.example")
+    second, _ = csvc.enroll(session, other.id, contact)
+    joined(session, first, second)
+    for e in (first, second):
+        pipeline.move_enrollments(session, [e], role(session, session.get(Campaign, e.campaign_id), "contacted").id,
+                                  now=utcnow() - timedelta(days=2))
+    mail = ReceivedEmail("<r>", utcnow(), "Hi", "ana@coop.example", body="Yes")
+    mail_sync.sync_emails(session, [mail], account=B)
+    session.refresh(first), session.refresh(second)
+    assert first.stage_id == role(session, campaign, "contacted").id and second.stage_id == role(session, other, "replied").id
+
+
+def test_the_background_sync_reads_every_address(engine, session, campaign):
+    two(session, campaign)
+    boxes = {}
+
+    def factory(address=None):
+        boxes[address] = Watched()
+        return boxes[address]()
+    stop = mail_sync.start_background(engine, factory, check_every=60, first_check=0.01)
+    try:
+        assert _wait(lambda: set(boxes) == {A, B} and all(b.reads == 1 for b in boxes.values()) and not mail_sync.is_running())
+    finally:
+        stop.set()
+    assert _wait(lambda: all(b.closed == 1 for b in boxes.values()))
+
+
+def test_two_google_accounts_have_separate_sign_ins(web, google, signed_in):
+    one, other = (google_auth.account.of(a) for a in ("sam@gmail.example", "second@gmail.example"))
+    other._save_refresh_token("other-secret")
+    assert one._refresh_token() == "refresh-secret" and other._refresh_token() == "other-secret"
+    one.forget()
+    assert other._refresh_token() == "other-secret"
 
 
 def test_an_older_setup_picking_its_only_address_is_not_a_switch(session):
@@ -369,7 +429,7 @@ def test_a_sync_running_during_a_switch_is_dropped(session, campaign):
 
     class Switching(FakeOutlook):
         def sent_since(self, since):
-            mail_sync.use_account(session, "google", "new@gmail.example")
+            mail_sync.disconnect(session, "old@x.example")
             return [SentEmail("<x>", utcnow() + timedelta(minutes=1), "Hi", ["ana@coop.example"])]
 
     with pytest.raises(mail_sync.AccountChanged):
@@ -434,7 +494,7 @@ class Watched(FakeOutlook):
         super().__init__()
         self.reads = self.opened = self.closed = 0
 
-    def __call__(self):
+    def __call__(self, address=None):
         self.opened += 1
         return self
 
@@ -478,7 +538,7 @@ def test_switching_reconnects_the_background_sync(engine, session):
     mail_sync.save_settings({"enabled": True, "address": "a@x.example"})
     boxes = []
 
-    def factory():
+    def factory(address=None):
         boxes.append(Watched())
         return boxes[-1]()
     stop = mail_sync.start_background(engine, factory, check_every=60, first_check=0.01)

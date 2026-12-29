@@ -170,10 +170,13 @@ class Jev:
 
 class Mailbox:
     """A mailbox that only knows what the demo "sent"."""
-    sent = []
+    sent = {}  # address -> emails
 
-    def __call__(self):
-        return self
+    def __init__(self, address=None):
+        self.address = address or ADDRESS
+
+    def __call__(self, address=None):
+        return Mailbox(address)
 
     def __enter__(self):
         return self
@@ -185,10 +188,10 @@ class Mailbox:
         pass
 
     def accounts(self):
-        return [ADDRESS]
+        return [self.address]
 
     def sent_since(self, since):
-        return [e for e in self.sent if e.sent_at >= since]
+        return [e for e in self.sent.get(self.address, []) if e.sent_at >= since]
 
     def received_since(self, since, known_senders=None, read_text=False):
         return []
@@ -199,7 +202,8 @@ def no_sign_in(*_):
 
 
 def pretend_to_send(email):
-    Mailbox.sent.append(SentEmail(f"demo-{len(Mailbox.sent)}-{email.to}", utcnow(), email.subject, [email.to]))
+    box = Mailbox.sent.setdefault(email.sender or ADDRESS, [])
+    box.append(SentEmail(f"demo-{len(box)}-{email.sender}-{email.to}", utcnow(), email.subject, [email.to]))
 
 
 def fill(session, name, ask, about, people, subject, first, follow, language="English"):
