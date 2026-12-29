@@ -428,6 +428,7 @@ tr.is-ignored .map-header, tr.is-ignored .map-samples { opacity: .45; text-decor
   .nav { flex-direction: row; }
   .main { padding: 20px 16px 40px; }
   .page-head { flex-direction: column; align-items: flex-start; }
+  .page-head > div:first-child { flex: none; }  /* in a column, 320px would be its height */
   .field-row { flex-direction: column; }
 }
 .direction { font-size: .75rem; font-weight: 600; white-space: nowrap; }
