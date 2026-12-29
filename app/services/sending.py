@@ -1,14 +1,16 @@
 """Sending the emails you approved in the review.
 
-    approve -> (you press Send) -> scheduled -> one minute to undo -> sending -> sent
+    draft -> approved -> (you press Send) -> scheduled -> one minute to undo -> sending -> sent
 
-- Only emails you approved one by one in the review are ever sent, exactly as you saw them.
+- Only emails you approved are sent, exactly as written: one by one in the review, or all drafts at once. The
+  one exception is a campaign where you switched on automatic follow-ups (auto_follow_ups.py).
 - Before the first one goes out, Coldout checks your mailbox. Whoever replied or changed meanwhile is held back.
 - They go out one at a time with a pause in between, like a person would, never the same one twice: if Coldout
   can't tell whether an email left (the connection dropped at that moment), it stops and asks you.
 - The email sync then sees them in your Sent folder and moves people along, as for emails you send yourself.
 """
 import logging
+import re
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -16,17 +18,20 @@ from datetime import datetime, timedelta
 from sqlalchemy import update
 from sqlmodel import Session, select
 
-from app.models import Contact, Campaign, Enrollment, Message, Outgoing, Stage, utcnow
-from app.services import drafting, mail_sync, mailbox
+from app.models import AiCall, Contact, Campaign, Enrollment, MailEvent, Message, Outgoing, Stage, utcnow
+from app.services import draft_jobs, drafting, mail_sync, mailbox
 from app.services.contacts import display_name
 from app.services.outlook import MailUnavailable, MaybeSent, RefusedEmail
 
 UNDO_TIME = timedelta(seconds=60)
 PAUSE = 10.0                          # seconds between two emails
+FRESH = timedelta(minutes=5)           # an email only goes out if the mailbox was checked for replies this recently
 CHECK_PATIENCE = timedelta(minutes=5)  # how long to wait for a successful mailbox check before giving up
 ACTIVE = ("scheduled", "sending")
 log = logging.getLogger("coldout.sending")
 _wake = threading.Event()
+stopped_at: datetime | None = None    # when Coldout itself last stopped the sending
+_BRACKET = re.compile(r"\[[^\[\]\n]+\]")
 
 
 class SendError(Exception):
@@ -80,23 +85,68 @@ def take_back(session: Session, row: Outgoing) -> None:
     if not changed.rowcount:
         session.rollback()
         raise SendError("Too late: this email is already on its way.")
-    message = session.get(Message, row.message_id)
-    if message.status == "approved":
-        message.status = "draft"
-        session.add(message)
-    session.delete(row)
+    _to_draft(session, row)
     session.commit()
+
+
+def _check_brackets(message: Message) -> None:
+    if _BRACKET.search(f"{message.subject}\n{message.body}"):
+        raise SendError("There is still a [bracket] in this email. Fill it in or remove it first.")
+
+
+def approve_all(session: Session, campaign_id: int) -> int:
+    """Approve every draft waiting in the review, read or not. Returns how many were left out: no address,
+    no text, or a [bracket] nobody filled in."""
+    left_out = 0
+    for draft in draft_jobs.drafts_to_review(session, campaign_id):
+        try:
+            _check_brackets(draft)
+            approve(session, draft)
+        except SendError:
+            left_out += 1
+    return left_out
 
 
 # ---- Sending and undoing -----------------------------------------------------------------------------
 
-def send_approved(session: Session, campaign_id: int, now: datetime | None = None) -> int:
-    """Start the undo time for every approved email in this campaign. Returns how many."""
+def check_ready() -> dict:
+    """The mail settings, if Coldout can send right now."""
     settings = mail_sync.load_settings()
     if not settings["enabled"] or not settings["address"]:
         raise SendError("Choose the address to send from first, in Settings.")
     if settings["needs_sign_in"]:
         raise SendError("Sign in to your email account again in Settings first.")
+    return settings
+
+
+def send_all(session: Session, campaign_id: int, now: datetime | None = None) -> tuple[int, int]:
+    """One press for every draft. Returns (how many go out, how many were left out)."""
+    check_ready()  # before approving anything
+    left_out = approve_all(session, campaign_id)
+    return send_approved(session, campaign_id, now), left_out
+
+
+def send_one(session: Session, message: Message, now: datetime | None = None) -> Outgoing:
+    """Send just this draft, after the usual time to undo. It joins the emails already on their way in this
+    campaign, so they're counted together. Raises SendError, and it stays a draft, if it can't go out."""
+    settings = check_ready()
+    _check_brackets(message)
+    now = now or utcnow()
+    row = approve(session, message)
+    row.batch = session.exec(select(Outgoing.batch).where(
+        Outgoing.campaign_id == row.campaign_id, Outgoing.status.in_(ACTIVE)).order_by(Outgoing.batch.desc())
+        ).first() or now.isoformat()
+    row.status, row.sender, row.send_after, row.updated_at = "scheduled", settings["address"], now + UNDO_TIME, now
+    session.add(row)
+    session.commit()
+    mail_sync.nudge(force=True)
+    _wake.set()
+    return row
+
+
+def send_approved(session: Session, campaign_id: int, now: datetime | None = None) -> int:
+    """Start the undo time for every approved email in this campaign. Returns how many."""
+    settings = check_ready()
     now = now or utcnow()
     count = session.execute(update(Outgoing).where(Outgoing.campaign_id == campaign_id, Outgoing.status == "approved").values(
         status="scheduled", batch=now.isoformat(), send_after=now + UNDO_TIME, error="",
@@ -108,12 +158,46 @@ def send_approved(session: Session, campaign_id: int, now: datetime | None = Non
 
 
 def stop(session: Session, campaign_id: int | None = None, reason: str = "") -> int:
-    """Undo: whatever hasn't left stays approved. Returns how many were stopped."""
+    """Stop whatever hasn't left. Returns how many were stopped.
+
+    Undo (no reason): they are drafts again. With a reason it's Coldout that stops: they stay ready to send, with
+    the reason shown, but automatic follow-ups are dropped, and written again once sending works."""
+    global stopped_at
+    if reason:
+        stopped_at = utcnow()
     where = [Outgoing.status == "scheduled"] + ([Outgoing.campaign_id == campaign_id] if campaign_id else [])
-    count = session.execute(update(Outgoing).where(*where).values(
-        status="approved", send_after=None, error=reason, updated_at=utcnow())).rowcount
+    count = 0
+    for row in session.exec(select(Outgoing).where(*where)).all():
+        if not session.execute(update(Outgoing).where(Outgoing.id == row.id, Outgoing.status == "scheduled").values(
+                status="approved", send_after=None, error=reason, updated_at=utcnow())).rowcount:
+            continue  # it just left
+        count += 1
+        session.refresh(row)
+        if not reason:
+            _to_draft(session, row)
+        elif row.auto:
+            _drop(session, row)
     session.commit()
     return count
+
+
+def _to_draft(session: Session, row: Outgoing) -> None:
+    message = session.get(Message, row.message_id)
+    if message.status == "approved":
+        message.status = "draft"
+        session.add(message)
+    session.delete(row)
+
+
+def _drop(session: Session, row: Outgoing) -> None:
+    """An automatic follow-up that hasn't left: as if it had never been written."""
+    message = session.get(Message, row.message_id)
+    for call in session.exec(select(AiCall).where(AiCall.message_id == row.message_id)).all():
+        session.delete(call)
+    session.delete(row)
+    session.flush()
+    session.delete(message)
+    session.flush()
 
 
 def settle(session: Session, row: Outgoing, was_sent: bool) -> None:
@@ -180,6 +264,16 @@ def busy(engine) -> bool:
 
 # ---- The sender (one thread, so emails never overlap) ---------------------------------------------------
 
+def wrote_back(session: Session, enrollment: Enrollment) -> bool:
+    """Any real email from them since your first one in this campaign, even about another campaign or one Coldout
+    couldn't place. Out-of-office replies don't count. Used before follow-ups nobody looks at."""
+    messages = session.exec(select(Message).where(Message.enrollment_id == enrollment.id)).all()
+    first = min((m.sent_at for m in messages if m.direction == "out" and m.status == "sent" and m.sent_at), default=None)
+    return any(m.direction == "in" for m in messages) or first is None or session.exec(
+        select(MailEvent.id).where(MailEvent.contact_id == enrollment.contact_id, MailEvent.direction == "in",
+                                   MailEvent.status != "auto_reply", MailEvent.mail_at > first)).first() is not None
+
+
 def _problem_with(session: Session, row: Outgoing) -> str | None:
     """Why this approved email shouldn't go out after all."""
     message = session.get(Message, row.message_id)
@@ -190,6 +284,10 @@ def _problem_with(session: Session, row: Outgoing) -> str | None:
         return "This email was already sent or discarded."
     if enrollment.archived_at is not None or contact.archived_at is not None or campaign.archived_at is not None:
         return "They're no longer in this campaign."
+    if row.auto and not campaign.auto_follow_up:
+        return "Automatic follow-ups were switched off."
+    if row.auto and wrote_back(session, enrollment):
+        return "They wrote to you."
     if (contact.email or "").lower() != row.recipient.lower():
         return "Their email address changed since you approved this."
     news = session.exec(select(Message.id).where(Message.enrollment_id == enrollment.id, Message.direction == "in",
@@ -230,13 +328,18 @@ def send_next(session: Session, deliver, now: datetime | None = None) -> bool:
         stop(session, reason="Stopped: the email account changed.")
         return False
     checked = datetime.fromisoformat(settings["last_sync"]) if settings["last_sync"] else None
-    asked = row.send_after - UNDO_TIME
+    asked = max(row.send_after - UNDO_TIME, now - FRESH)
     if settings["last_error"] or checked is None or checked < asked:  # not up to date with their replies
-        if now - row.send_after > CHECK_PATIENCE:
+        mail_sync.nudge()
+        if now - max(row.send_after, (checked or row.send_after) + FRESH) > CHECK_PATIENCE:
             stop(session, reason="Stopped: Coldout couldn't check your mailbox for new replies first. "
                                  f"{settings['last_error'] or ''}".strip())
         return False
     problem = _problem_with(session, row)
+    if problem and row.auto:  # they answered meanwhile, for example: nothing to tell
+        _drop(session, row)
+        session.commit()
+        return True
     if problem:
         _finish(session, row, "held", problem)
         return True
@@ -256,7 +359,7 @@ def send_next(session: Session, deliver, now: datetime | None = None) -> bool:
         _finish(session, row, "unsure", str(e))
         stop(session, reason="Stopped, because Coldout isn't sure whether the last email was sent.")
     except MailUnavailable as e:  # certainly not sent, and the next ones would fail too
-        _finish(session, row, "approved", f"Stopped: {e}")
+        _finish(session, row, "scheduled")
         stop(session, reason=f"Stopped: {e}")
     except Exception as e:
         log.error("Sending failed unexpectedly: %s", type(e).__name__)
@@ -274,9 +377,12 @@ def recover(session: Session) -> None:
         status="unsure", error="Coldout stopped while sending this."))
     session.commit()
     stop(session, reason="Coldout was closed before these went out.")
+    global stopped_at
+    stopped_at = None
 
 
 def start_background(engine, deliver=mailbox.send, pause: float = PAUSE, check_every: float = 1.0) -> threading.Event:
+    from app.services import auto_follow_ups  # it uses this module
     done = threading.Event()
     with Session(engine) as session:
         recover(session)
@@ -301,6 +407,12 @@ def start_background(engine, deliver=mailbox.send, pause: float = PAUSE, check_e
             elif waiting:
                 done.wait(check_every)
             else:
+                try:
+                    with Session(engine) as session:
+                        if auto_follow_ups.run(session):
+                            continue
+                except Exception as e:
+                    log.error("Automatic follow-ups had a problem: %s", type(e).__name__)
                 _wake.wait(30)
                 _wake.clear()
 

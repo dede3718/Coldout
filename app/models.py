@@ -77,6 +77,7 @@ class Campaign(Timestamped, table=True):
     language: str = ""  # emails follow the campaign's own email, or the description
     follow_up_days: int = 5
     max_follow_ups: int = 2
+    auto_follow_up: bool = False  # send the follow-ups without asking when there was no reply
     model: str = DEFAULT_MODEL
     # The campaign's own emails, stored in the earlier "example emails" columns: see services/email_texts.py.
     example_emails: str = ""     # the first email ("Subject: ..." on its first line), then any style examples
@@ -175,6 +176,7 @@ class Outgoing(Timestamped, table=True):
     recipient: str               # the address you approved it for
     sender: str = ""             # your address when you pressed Send
     status: str = "approved"
+    auto: bool = False           # a follow-up Coldout sends by itself (see services/auto_follow_ups.py)
     batch: str = ""              # emails sent with the same press of Send
     send_after: Optional[datetime] = None  # end of the undo time
     sent_at: Optional[datetime] = None
