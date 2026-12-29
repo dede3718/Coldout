@@ -30,15 +30,17 @@ def v(outcome="agrees", outcome_p=0.93, language="english", language_p=0.98, sto
     (v("referral"), True, "your_turn", "refers you"),
     (v("declines"), True, "lost", "declines"),
     (v("out_of_office"), True, None, "out-of-office"),
-    (v(language="french"), False, "replied", "written in French"),
-    (v(language="german"), False, "replied", "written in German"),
+    (v(language="french"), True, "agreed", "agrees (93%)"),
+    (v("declines", language="german"), True, "lost", "declines"),
+    (v(outcome_p=0.79, language="french"), False, "replied", "Jev isn't sure (79%)"),
     (v(language="other"), False, "replied", "written in another language"),
-    (v(language_p=0.7), False, "replied", "written in English"),  # not sure it's English -> you decide
+    (v(language_p=0.5), True, "agreed", "agrees"),  # half English, half French: what they answer is what counts
     (v(outcome_p=0.6), False, "replied", "Jev isn't sure (60%)"),
     (v(stop_p=0.9), True, "lost", "asked not to be contacted"),
     (v(stop_p=0.5), False, "replied", "may be asking not to be contacted"),
     (v("unclear"), False, "replied", "unclear"),
-    (v(stop_p=0.95, language="french"), False, "replied", "written in French"),  # non-English: always you
+    (v(stop_p=0.95, language="french"), True, "lost", "asked not to be contacted"),
+    (v(stop_p=0.5, language="german"), False, "replied", "may be asking not to be contacted"),
 ])
 def test_decision_rules(verdict, auto, role, reason_part):
     decision = decide(verdict, ALL_ROLES)
@@ -153,16 +155,35 @@ def test_confident_english_reply_is_moved_by_jev(session, campaign):
     assert drafting.jev_cost(session)[1] == 1
 
 
-def test_french_reply_waits_for_you_with_jevs_suggestion(client, session, campaign):
+@pytest.mark.parametrize("language,body", [("french", "Avec plaisir, quand vous voulez."),
+                                           ("german", "Gerne, nächste Woche passt mir gut.")])
+def test_confident_french_and_german_replies_are_moved_by_jev(session, campaign, language, body):
     e = contacted(session, campaign)
-    mail_sync.sync_emails(session, [reply(body="Avec plaisir, quand vous voulez.")],
-                          sorter=FakeSorter(v("agrees", 0.95, language="french")))
+    mail_sync.sync_emails(session, [reply(body=body)], sorter=FakeSorter(v("agrees", 0.95, language=language)))
+    session.refresh(e)
+    assert e.stage_id == role(session, campaign, "agreed").id
+
+
+@pytest.mark.parametrize("outcome,target", [("question", "your_turn"), ("agrees", "agreed")])
+def test_a_reply_moves_someone_out_of_awaiting_reply(session, campaign, outcome, target):
+    e = contacted(session, campaign)
+    pipeline.move_enrollments(session, [e], role(session, campaign, "their_turn").id)
+    mail_sync.sync_emails(session, [reply(body="Is this for a university or for a company?")],
+                          sorter=FakeSorter(v(outcome, 0.95)))
+    session.refresh(e)
+    assert e.stage_id == role(session, campaign, target).id
+
+
+def test_reply_in_another_language_waits_for_you_with_jevs_suggestion(client, session, campaign):
+    e = contacted(session, campaign)
+    mail_sync.sync_emails(session, [reply(body="Volentieri, quando vuole.")],
+                          sorter=FakeSorter(v("agrees", 0.95, language="other")))
     session.refresh(e)
     assert e.stage_id == role(session, campaign, "replied").id
     assert session.exec(select(MailEvent)).one().action == \
-        "moved to Replied — needs your decision: written in French"
+        "moved to Replied — needs your decision: written in another language"
     html = client.get(f"/campaigns/{campaign.id}?stage={role(session, campaign, 'replied').id}").text
-    assert "Avec plaisir, quand vous voulez." in html and "Jev: agrees (95%), written in French." in html
+    assert "Volentieri, quando vuole." in html and "Jev: agrees (95%), written in another language." in html
     scheduling = role(session, campaign, "agreed")
     assert re.search(rf'class="btn btn-primary"[^>]*hx-post="/enrollments/{e.id}/move" hx-vals=\'{{"stage_id": "{scheduling.id}"}}\'', html)
     assert "1 reply to sort" in client.get("/campaigns").text
@@ -216,7 +237,7 @@ def test_ambiguous_reply_is_sorted_once_you_pick_the_campaign(session, campaign)
 
 def test_sorting_a_reply_moves_and_offers_undo(client, session, campaign):
     e = contacted(session, campaign)
-    mail_sync.sync_emails(session, [reply(body="Danke, gerne.")], sorter=FakeSorter(v(language="german")))
+    mail_sync.sync_emails(session, [reply(body="Danke, gerne.")], sorter=FakeSorter(v(outcome_p=0.6, language="german")))
     get_back = role(session, campaign, "your_turn")
     r = client.post(f"/enrollments/{e.id}/move", data={"stage_id": str(get_back.id)})
     events = json.loads(r.headers["HX-Trigger"])

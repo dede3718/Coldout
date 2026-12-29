@@ -1,8 +1,10 @@
 """Sorting replies with Jev (TypeSafe): what the contact answered, in which language, and whether to act.
 
 Jev only answers three narrow questions about one reply. Everything else is plain code here:
-- English replies Jev is sure about move automatically (undoable, shown as "Jev" in the history).
+- English, French and German replies Jev is sure about move automatically (undoable, shown as "Jev" in the
+  history).
 - Any other language, or anything Jev is unsure about, waits in "Replied" with Jev's suggestion.
+- "Talk to X instead": the person who says so is declined and X becomes a new contact (see referrals.py).
 """
 from dataclasses import dataclass
 
@@ -12,10 +14,11 @@ MODEL = "jev-latest"
 PRICE_PER_INPUT_TOKEN = 0.042 / 1_000_000  # USD; output tokens are free
 
 # Thresholds (probabilities from 0 to 1). Start strict; they can be tuned once we see how Jev does.
-AUTO_LANGUAGE = 0.90  # sure enough that the reply is English
 AUTO_OUTCOME = 0.80   # sure enough about what they answered
 STOP_YES = 0.80       # "please stop contacting me"
 STOP_MAYBE = 0.30     # possibly asks to stop -> always ask the user
+SUGGEST_PERSON = 0.60  # sure enough who they refer you to, to suggest that person
+AUTO_PERSON = 0.80     # ... and to add them without asking
 
 LANGUAGES = {"english": "English", "french": "French", "german": "German", "other": "another language"}
 
@@ -62,8 +65,9 @@ class Verdict:
         return self.input_tokens * PRICE_PER_INPUT_TOKEN
 
     @property
-    def is_english(self) -> bool:
-        return self.language == "english" and self.language_p >= AUTO_LANGUAGE
+    def names_someone(self) -> bool:
+        """They refer you to a particular person, even if Jev isn't sure which one."""
+        return self.outcome == "referral" and bool(self.referral_email or self.referral_name)
 
     def referred_person(self, min_p: float) -> tuple[str, str] | None:
         """(email or "", name or "") of the person they send you to, if Jev is at least this sure of either."""
@@ -85,29 +89,32 @@ class Decision:
     auto: bool                 # act without asking
     role: str | None           # stage job to move to; None = don't move (out of office)
     reason: str                # plain words, shown with the reply
+    add_person: bool = False   # also add the person they refer you to
 
 
 def decide(verdict: Verdict | None, available_roles: set[str], error: str | None = None) -> Decision:
-    """Plain rules on top of Jev's answers. Never acts on non-English or uncertain replies.
+    """Plain rules on top of Jev's answers. Never acts on uncertain replies.
     The reason says why (shown as "needs your decision: <reason>" when not automatic)."""
     if verdict is None:
         return Decision(False, "replied", error or "Jev isn't set up (add the TypeSafe key in Settings)")
-    if not verdict.is_english:
-        return Decision(False, "replied", f"written in {LANGUAGES.get(verdict.language, 'another language')}")
+    if verdict.language not in ("english", "french", "german"):
+        return Decision(False, "replied", "written in another language")
     if STOP_MAYBE <= verdict.stop_p < STOP_YES:
         return Decision(False, "replied", "they may be asking not to be contacted")
     if verdict.stop_p >= STOP_YES:
         return Decision(True, "lost", "asked not to be contacted again")
     if verdict.outcome_p < AUTO_OUTCOME:
         return Decision(False, "replied", f"Jev isn't sure ({round(verdict.outcome_p * 100)}%)")
-    role = OUTCOMES[verdict.outcome][1]
+    if verdict.names_someone and verdict.referred_person(AUTO_PERSON) is None:
+        return Decision(False, "replied", "Jev isn't sure who they refer you to")
+    role = suggested_role(verdict)
     if role is None:
         return Decision(True, None, f"out-of-office reply ({round(verdict.outcome_p * 100)}%)")
     if role == "replied":
         return Decision(False, "replied", f"the reply {verdict.summary()}")
     if role not in available_roles:
         return Decision(False, "replied", f"Jev: {verdict.summary()}, but this campaign has no stage for that")
-    return Decision(True, role, f"Jev: {verdict.summary()}")
+    return Decision(True, role, f"Jev: {verdict.summary()}", add_person=verdict.names_someone)
 
 
 def suggested_role(verdict: Verdict | None) -> str | None:
@@ -116,6 +123,8 @@ def suggested_role(verdict: Verdict | None) -> str | None:
         return None
     if verdict.stop_p >= STOP_YES:
         return "lost"
+    if verdict.names_someone:
+        return "lost"  # you go on with the other person. When nobody is named, you still have to ask who.
     return OUTCOMES[verdict.outcome][1]
 
 
