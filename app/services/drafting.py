@@ -379,6 +379,9 @@ def ensure_texts(session: Session, campaign: Campaign, writer, first: bool = Tru
     with _writing_texts:
         session.refresh(campaign)  # another thread may just have written it
         while (number := missing()) is not None:
+            if number:  # a follow-up nobody has read yet must not go out by itself
+                campaign.auto_follow_up = False
+                session.add(campaign)
             calls.append(_write_text(session, campaign, writer, number))
     return calls
 

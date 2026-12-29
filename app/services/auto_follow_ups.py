@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from sqlmodel import Session, select
 
 from app.models import Campaign, Contact, Enrollment, Message, Stage, utcnow
-from app.services import drafting, mail_sync, pipeline, sending
+from app.services import drafting, email_texts, mail_sync, pipeline, sending
 from app.services.drafting import DraftError
 
 RECENT = timedelta(minutes=3)   # only start from an up-to-date mailbox
@@ -39,6 +39,13 @@ def due(session: Session, campaign: Campaign, now: datetime | None = None) -> li
         .where(Enrollment.campaign_id == campaign.id, Stage.system_role.in_(pipeline.WAITING_ROLES), Contact.archived_at.is_(None)).order_by(Enrollment.id)).all()
     return [e for e, contact, stage in rows if contact.email and pipeline.follow_up_due(e, stage, campaign, now)
             and _untouched(session, e)]
+
+
+def ready(session: Session, campaign: Campaign) -> int:
+    """How many of those would really get one: their next follow-up is written and has no part for Claude."""
+    texts = [email_texts.split_subject(t)[1] for t in email_texts.read(campaign).follow_ups]
+    return sum(1 for e in due(session, campaign) if e.follow_up_count < len(texts)
+               and not email_texts.fill(texts[e.follow_up_count], drafting._bracket_values(session, e))[1])
 
 
 def _untouched(session: Session, enrollment: Enrollment) -> bool:
