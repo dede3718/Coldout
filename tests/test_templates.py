@@ -46,11 +46,11 @@ def test_unknown_template_is_rejected(session):
 def test_older_campaign_can_add_interview_stages_in_their_natural_place(session):
     campaign = svc.create_campaign(session, {"name": "C"}, "custom")
     offers = {o["key"]: o["stages"] for o in svc.stages_to_add(session, campaign.id)}
-    assert offers["interview"] == ["Get back to them", "Waiting on them", "Scheduling", "Interview scheduled"]
+    assert offers["interview"] == ["Needs reply", "Awaiting reply", "Scheduling", "Interview scheduled"]
     assert offers["sales"][-1] == "Call done"
     svc.add_template_stages(session, campaign.id, "interview")
-    assert names(session, campaign) == ["To contact", "Contacted", "Follow-up due", "Replied", "Get back to them",
-                                        "Waiting on them", "Scheduling", "Interview scheduled", "Won", "Lost"]
+    assert names(session, campaign) == ["To contact", "Contacted", "Follow-up due", "Replied", "Needs reply",
+                                        "Awaiting reply", "Scheduling", "Interview scheduled", "Won", "Lost"]
     positions = [s.position for s in svc.get_stages(session, campaign.id)]
     assert positions == sorted(positions)
     # Interview is complete now; Sales would only add "Call done".
@@ -109,8 +109,8 @@ def test_stage_editor_adds_template_stages_and_saves_template(client, session):
     html = client.get(f"/campaigns/{campaign.id}/settings").text
     assert "Add the Interview stages" in html and "Add the Sales stages" in html
     r = client.post(f"/campaigns/{campaign.id}/stages/from-template", data={"template": "interview"})
-    assert "Get back to them" in r.text and "Add the Interview stages" not in r.text and "Add the Sales stages" in r.text
-    assert json.loads(r.headers["HX-Trigger"])["toast"]["message"].startswith("Added “Get back to them”")
+    assert "Needs reply" in r.text and "Add the Interview stages" not in r.text and "Add the Sales stages" in r.text
+    assert json.loads(r.headers["HX-Trigger"])["toast"]["message"].startswith("Added “Needs reply”")
     r = client.post(f"/campaigns/{campaign.id}/templates", data={"name": "My flow"})
     assert "Saved as template" in r.headers["HX-Trigger"]
     assert "<strong>My flow</strong>" in client.get("/campaigns/new").text

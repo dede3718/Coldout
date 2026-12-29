@@ -112,7 +112,7 @@ def test_answering_someone_who_replied_moves_them_to_waiting_on_them(session, ca
     report = mail_sync.sync_emails(session, [m])
     session.refresh(e)
     assert e.stage_id == role(session, campaign, "their_turn").id and report.answered == 1
-    assert "moved to Waiting on them" in session.exec(select(MailEvent)).one().action
+    assert "moved to Awaiting reply" in session.exec(select(MailEvent)).one().action
     assert "1 answer to replies sent" in report.summary()
 
 
