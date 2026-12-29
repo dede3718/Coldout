@@ -298,7 +298,7 @@ def _ask_jev(session: Session, enrollment: Enrollment, subject: str, body: str, 
 
 def _save_verdict(session: Session, enrollment: Enrollment, message: Message | None,
                   verdict: reply_sorting.Verdict) -> str:
-    """Keep Jev's raw answers (shown in the panel and "Needs you") and log the tiny cost. If they sent you to
+    """Keep Jev's raw answers (shown in the panel and in Replied) and log the tiny cost. If they sent you to
     someone else, add or suggest that person. Returns what happened with them, in plain words."""
     message_id = message.id if message is not None else None
     for key, answer, p in (("reply_language", verdict.language, verdict.language_p),

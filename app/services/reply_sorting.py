@@ -84,7 +84,7 @@ class Verdict:
 class Decision:
     auto: bool                 # act without asking
     role: str | None           # stage job to move to; None = don't move (out of office)
-    reason: str                # plain words, shown in the sync log and the "Needs you" page
+    reason: str                # plain words, shown with the reply
 
 
 def decide(verdict: Verdict | None, available_roles: set[str], error: str | None = None) -> Decision:
@@ -111,7 +111,7 @@ def decide(verdict: Verdict | None, available_roles: set[str], error: str | None
 
 
 def suggested_role(verdict: Verdict | None) -> str | None:
-    """What Jev would do if you agree, for the "Needs you" buttons."""
+    """What Jev would do if you agree, for the buttons in Replied."""
     if verdict is None:
         return None
     if verdict.stop_p >= STOP_YES:

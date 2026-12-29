@@ -1,7 +1,7 @@
 """Talk to my colleague X": X becomes a contact in the same campaign.
 
 - Jev is sure (a confident English reply, and sure who is meant): X is added to "To contact" by itself.
-- Otherwise X is suggested in "Needs you" and in the referrer's panel, added with one click.
+- Otherwise X is suggested in the campaign and in the referrer's panel, added with one click.
 Nobody is emailed: X waits in "To contact" like everyone else. Someone named without an email address is added
 too, without one, so you know whom to look up.
 """
