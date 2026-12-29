@@ -103,8 +103,7 @@ def test_sending_the_reply_moves_them_to_waiting_on_them(client, session, campai
 # ---- Booking link in the brief ---------------------------------------------------------------------------------
 
 def test_booking_link_is_saved_and_validated(client, session, campaign):
-    form = {"name": campaign.name, "the_ask": "A call", "language": "English",
-            "follow_up_days": "5", "max_follow_ups": "2", "model": "claude-sonnet-5-5"}
+    form = {"name": campaign.name, "the_ask": "A call", "follow_up_days": "5", "max_follow_ups": "2", "model": "claude-sonnet-5-5"}
     client.post(f"/campaigns/{campaign.id}/settings", data={**form, "booking_link": "https://calendly.com/sam/20min"})
     session.refresh(campaign)
     assert campaign.booking_link == "https://calendly.com/sam/20min"

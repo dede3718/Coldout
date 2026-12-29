@@ -46,6 +46,10 @@ def split_subject(text: str) -> tuple[str, str]:
     return (match.group(1).strip(), text[match.end():].strip()) if match else ("", (text or "").strip())
 
 
+def has_brackets(text: str) -> bool:
+    return bool(_BRACKET.search(text or ""))
+
+
 def join_subject(subject: str, body: str) -> str:
     subject = " ".join((subject or "").split())
     return f"Subject: {subject}\n\n{body.strip()}" if subject else body.strip()

@@ -68,12 +68,13 @@ class Contact(Timestamped, table=True):
 class Campaign(Timestamped, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str = Field(max_length=120)
-    # The brief: what the AI needs to write good emails.
+    # What the campaign is about, in your words: context for Claude and Jev. Older campaigns also have about_me,
+    # why_them, tone and language; the settings page moves the first two into the_ask.
     about_me: str = ""
     the_ask: str = ""
     why_them: str = ""
     tone: str = "Warm, concise and professional"
-    language: str = "English"
+    language: str = ""  # emails follow the campaign's own email, or the description
     follow_up_days: int = 5
     max_follow_ups: int = 2
     model: str = DEFAULT_MODEL

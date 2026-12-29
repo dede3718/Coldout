@@ -72,7 +72,7 @@ ROLE_DEFAULTS = {
     "won": ("Won", "won"), "lost": ("Lost", "lost"),
 }
 
-CAMPAIGN_TEXT_FIELDS = ("name", "about_me", "the_ask", "language", "model", "booking_link")
+CAMPAIGN_TEXT_FIELDS = ("name", "the_ask", "model", "booking_link")
 EMAIL_FIELDS = ("subject", "first_email", "follow_ups")  # kept by email_texts, not columns of their own
 
 
@@ -85,9 +85,7 @@ class ValidationError(Exception):
 @dataclass
 class CampaignForm:
     name: str = ""
-    about_me: str = ""
-    the_ask: str = ""
-    language: str = "English"
+    the_ask: str = ""  # shown as "About this campaign"
     follow_up_days: str = "5"
     max_follow_ups: str = "2"
     model: str = MODEL_CHOICES[0][0]
@@ -107,8 +105,8 @@ class CampaignForm:
             subject=texts.subject, first_email=texts.first,
             follow_ups=email_texts.SEPARATOR.join(texts.follow_ups),
         )
-        # "Why them" used to be a box of its own; it now sits under what you ask for.
-        form.the_ask = "\n\n".join(t.strip() for t in (c.the_ask, c.why_them) if t.strip())
+        # These used to be three boxes.
+        form.the_ask = "\n\n".join(t.strip() for t in (c.about_me, c.the_ask, c.why_them) if t.strip())
         return form
 
     def validate(self) -> dict:
@@ -143,7 +141,7 @@ class CampaignForm:
         if errors:
             self.errors = errors
             raise ValidationError(errors)
-        clean["why_them"] = ""  # now part of the_ask, see from_campaign
+        clean["about_me"] = clean["why_them"] = ""  # now part of the_ask, see from_campaign
         return clean
 
 

@@ -115,7 +115,8 @@ fact is missing, write around it rather than leaving a placeholder.
 marks in the subject, no emojis.
 
 Format:
-- Write in the language and tone the brief asks for. For French or German, use the formal form of \
+- Write in the language of campaign_first_email. If the brief has none, write in the language it asks for, or \
+else in the one the_campaign is written in. For French or German, use the formal form of \
 address (vous / Sie) unless the brief says otherwise.
 - Greet the contact by name when you have it. End with a short closing and the sender's name if it is \
 given; do not add a signature block (the sender's email program adds one).
@@ -140,6 +141,17 @@ FIRST_TEMPLATE_INSTRUCTIONS = """Write the first email of this campaign.
 - Include exactly one personal part, early in the email: a bracket that tells the writer what to say there, for \
 example [one sentence on why their work matters for this research]. It must be a complete sentence of its own, and \
 the email must read well around it."""
+
+BRACKET_INSTRUCTIONS = """The sender wrote the email below to one person and now wants to send it to many. Turn it \
+into a reusable text by replacing only what belongs to that one person with square brackets:
+- names and details by [first name], [last name], [company] or [role], for example in the greeting;
+- a sentence or phrase about that person's own work or situation by a bracket that says what to write there, such as \
+[one sentence on why their work matters for this research], in the language of the email.
+Keep every other word, the order, the paragraphs, the language and the sign-off exactly as they are. The sender's own \
+details are not placeholders. If the email has no subject line, write a short one in its language.
+
+The email:
+{email}"""
 
 FOLLOW_UP_TEMPLATE_INSTRUCTIONS = """Write follow-up number {n} of this campaign, for people who have not answered \
 the earlier email(s) in the brief.
@@ -211,8 +223,10 @@ def campaign_system(campaign: Campaign, instructions: str = SYSTEM_PROMPT) -> li
     emails = email_texts.read(campaign)
     brief = {
         "sender_name": profile["sender_name"] or None, "who_the_sender_is": campaign.about_me or None,
-        "the_request": campaign.the_ask or None, "why_this_person": campaign.why_them or None,
-        "tone": campaign.tone or None, "language": campaign.language or "English",
+        "the_campaign": campaign.the_ask or None, "why_this_person": campaign.why_them or None,
+        "tone": campaign.tone or None,
+        # Chosen by hand in older campaigns ("English" was only the default). The email itself shows it better.
+        "language": campaign.language if campaign.language != "English" and not emails.first else None,
         "campaign_first_email": email_texts.join_subject(emails.subject, emails.first) or None,
         "campaign_follow_ups": emails.follow_ups or None, "style_examples": emails.samples or None,
         "booking_link": campaign.booking_link.strip() or None,
@@ -358,11 +372,31 @@ def ensure_texts(session: Session, campaign: Campaign, writer, first: bool = Tru
     calls = []
     if missing() is None:
         return calls
+    texts = email_texts.read(campaign)
+    if not (texts.first or texts.samples or campaign.the_ask or campaign.about_me or campaign.why_them):
+        raise FatalDraftError("Claude has nothing to go on yet. Under Emails, add your first email or say what "
+                              "this campaign is about.")
     with _writing_texts:
         session.refresh(campaign)  # another thread may just have written it
         while (number := missing()) is not None:
             calls.append(_write_text(session, campaign, writer, number))
     return calls
+
+
+def add_brackets(session: Session, campaign: Campaign, writer) -> AiCall:
+    """The first email was written to one person: put what is about them in brackets, keep the rest."""
+    texts = email_texts.read(campaign)
+    task = BRACKET_INSTRUCTIONS.format(email=email_texts.join_subject(texts.subject, texts.first))
+    result = writer.write(campaign_model(campaign), campaign_system(campaign), task)
+    call = _log_call(session, campaign, result, "template")
+    if email_texts.has_brackets(result.body) and not email_texts.has_separator(result.body):
+        email_texts.store(campaign, result.subject or texts.subject,
+                          result.body, texts.follow_ups)
+        session.add(campaign)
+    session.commit()
+    if not email_texts.has_brackets(email_texts.read(campaign).first):
+        raise DraftError("Claude found nothing personal in this email. Add the brackets yourself where it should change.")
+    return call
 
 
 def _bracket_values(session: Session, enrollment: Enrollment) -> dict[str, str]:

@@ -4,8 +4,8 @@ from app.models import SYSTEM_ROLES, Contact, Enrollment
 from app.services import campaigns as svc
 from app.services.campaigns import CampaignForm, ValidationError
 
-VALID = {"name": "Coffee chain", "about_me": "Researcher", "the_ask": "30-min call",
-         "language": "English", "follow_up_days": "5", "max_follow_ups": "2",
+VALID = {"name": "Coffee chain", "the_ask": "30-min call",
+         "follow_up_days": "5", "max_follow_ups": "2",
          "model": "claude-sonnet-5-5"}
 
 
@@ -109,7 +109,7 @@ def test_create_campaign_flow(client, engine):
 
 
 def test_create_campaign_with_errors_keeps_input(client):
-    r = client.post("/campaigns", data={**VALID, "name": "", "about_me": "Keep me"})
+    r = client.post("/campaigns", data={**VALID, "name": "", "the_ask": "Keep me"})
     assert r.status_code == 422
     assert "Give the campaign a name." in r.text and "Keep me" in r.text
 

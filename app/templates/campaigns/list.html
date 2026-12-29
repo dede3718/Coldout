@@ -23,7 +23,7 @@
   <li>
     <div>
       <h2><a class="card-link" href="/campaigns/{{ c.id }}">{{ c.name }}</a></h2>
-      <p class="muted camp-ask">{{ c.the_ask or "The brief is still empty." }}</p>
+      <p class="muted camp-ask">{{ c.the_ask }}</p>
     </div>
     <div>
       {% if s.total %}
@@ -47,7 +47,7 @@
 {% else %}
 <div class="empty-state">
   <h1>Start your first campaign</h1>
-  <p>Say once who you are and what you ask for. Every email in the campaign builds on it.</p>
+  <p>Paste an email you already wrote, or say what it is about and let Claude write one.</p>
   <a class="btn btn-primary" href="/campaigns/new" data-shortcut="n">{{ icon('plus') }}New campaign</a>
 </div>
 {% endif %}

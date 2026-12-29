@@ -112,10 +112,11 @@ def test_a_second_run_waits_for_the_first(session, campaign, engine):
         def write(self, model, system, user):
             gate.wait(5)
             return DraftResult("S", "B", model, 1000, 300)
-    es = people(session, campaign, 2)
-    first = draft_jobs.start(engine, campaign.id, [es[0].id], Slow())
+    # Read before the thread starts: both sides share one in-memory connection.
+    campaign_id, (one, two) = campaign.id, [e.id for e in people(session, campaign, 2)]
+    first = draft_jobs.start(engine, campaign_id, [one], Slow())
     with pytest.raises(DraftError, match="still writing"):
-        draft_jobs.start(engine, campaign.id, [es[1].id], Slow())
+        draft_jobs.start(engine, campaign_id, [two], Slow())
     gate.set()
     import time
     deadline = time.time() + 10
