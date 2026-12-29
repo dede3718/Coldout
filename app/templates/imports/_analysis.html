@@ -9,14 +9,25 @@
   {% else %}
   <section class="panel">
     <h2 class="panel-title">What will happen</h2>
-    <p class="muted small">{{ analysis.rows | length }} rows in the file → {{ analysis.importable }} will be imported{% if analysis.problems %}, {{ analysis.problems | length }} skipped{% endif %}.</p>
+    <p class="muted small">{{ analysis.rows | length }} rows in the file → {{ analysis.importable }} will be imported{% if analysis.skipped %}, {{ analysis.skipped }} skipped{% endif %}.</p>
     <div class="stat-grid">
       <div class="stat"><span class="stat-num">{{ analysis.count('new') }}</span><span class="stat-label">new contacts</span></div>
-      <div class="stat"><span class="stat-num">{{ analysis.count('existing') }}</span><span class="stat-label">already in your contacts</span></div>
-      <div class="stat {% if analysis.problems %}stat-warn{% endif %}"><span class="stat-num">{{ analysis.problems | length }}</span><span class="stat-label">rows skipped</span></div>
+      <div class="stat"><span class="stat-num">{{ analysis.count('existing') }}</span><span class="stat-label">people you already have</span></div>
+      <div class="stat {% if analysis.problems %}stat-warn{% endif %}"><span class="stat-num">{{ analysis.skipped }}</span><span class="stat-label">rows skipped</span></div>
     </div>
     {% if analysis.already_enrolled %}
     <p class="hint">{{ analysis.already_enrolled }} of the existing contacts are already in this campaign; they won't be added twice.</p>
+    {% endif %}
+    {% if analysis.contacted %}{% set n = analysis.contacted | length %}
+    <div class="callout">
+      <div>
+        <strong>You already contacted {{ n }} of these people{% if analysis.contacted_by_campaign | length == 1 %} in “{{ analysis.contacted_by_campaign[0][0] }}”{% endif %}.</strong>
+        {% if analysis.contacted_by_campaign | length > 1 %}
+        <p class="small">{% for name, count in analysis.contacted_by_campaign[:5] %}{{ count }} in “{{ name }}”{{ ", " if not loop.last }}{% endfor %}{% if analysis.contacted_by_campaign | length > 5 %}, and more{% endif %}</p>
+        {% endif %}
+        <label class="radio"><input type="checkbox" name="skip_contacted" value="1" {% if analysis.skip_contacted %}checked{% endif %}> Leave {{ "them" if n != 1 else "this person" }} out of this import</label>
+      </div>
+    </div>
     {% endif %}
 
     {% if analysis.count('existing') %}

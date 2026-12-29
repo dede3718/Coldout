@@ -116,15 +116,12 @@ def test_stage_filter_and_sorts(session, campaign):
     assert by(stage_id=e1.stage_id) == ["Zoe"]
 
 
-def test_all_contacts_lists_campaigns_and_hides_archived(session, campaign):
-    c, _ = add(session, campaign, first_name="Ana")
+def test_deleted_contacts_are_hidden_from_the_campaign(session, campaign):
+    add(session, campaign, first_name="Ana")
     gone, _ = add(session, campaign, first_name="Gone")
     gone.archived_at = gone.created_at
     session.add(gone)
     session.commit()
-    rows = svc.all_contact_rows(session)
-    assert [r.name for r in rows] == ["Ana"]
-    assert rows[0].campaigns[0][0].id == campaign.id
     assert [r.name for r in svc.campaign_rows(session, campaign.id)] == ["Ana"]
 
 
@@ -145,7 +142,7 @@ def test_campaign_page_empty_state_then_list(client, session, campaign):
 def test_panel_openers_never_inherit_outer_swap(client, session, campaign):
     """Regression: elements inside an outerHTML-swapping container destroyed #drawer-body."""
     add(session, campaign, first_name="Ana")
-    pages = [f"/campaigns/{campaign.id}", "/contacts", f"/campaigns/{campaign.id}/rows"]
+    pages = [f"/campaigns/{campaign.id}", f"/campaigns/{campaign.id}/rows"]
     for url in pages:
         tags = re.findall(r"<[^>]*hx-target=\"#drawer-body\"[^>]*>", client.get(url).text)
         assert tags, url
@@ -215,7 +212,8 @@ def test_remove_from_campaign_keeps_contact(client, session, campaign):
     r = client.post(f"/enrollments/{enrollment.id}/remove")
     assert "closeDrawer" in hx(r)
     assert client.get(f"/enrollments/{enrollment.id}/panel").status_code == 404
-    assert "Ana" in client.get("/contacts").text
+    session.refresh(contact)
+    assert contact.archived_at is None
 
 
 def test_delete_contact_from_campaign_panel_and_undo(client, session, campaign):
@@ -230,47 +228,70 @@ def test_delete_contact_from_campaign_panel_and_undo(client, session, campaign):
 
     r = client.post(f"/contacts/{contact.id}/archive")
     events = r.headers["hx-trigger"]
-    assert "closeDrawer" in events and "deleted from all contacts" in events
+    assert "closeDrawer" in events and "deleted from every campaign" in events
     assert f'"url": "/contacts/{contact.id}/restore"' in events and '"label": "Undo"' in events
-    for url in (f"/campaigns/{campaign.id}", f"/campaigns/{other.id}", "/contacts/rows"):
+    for url in (f"/campaigns/{campaign.id}", f"/campaigns/{other.id}"):
         assert "Ana" not in client.get(url).text, url
 
     r = client.post(f"/contacts/{contact.id}/restore")
     assert "restored" in r.headers["hx-trigger"] and "contactsChanged" in r.headers["hx-trigger"]
-    for url in (f"/campaigns/{campaign.id}", f"/campaigns/{other.id}", "/contacts/rows"):
+    for url in (f"/campaigns/{campaign.id}", f"/campaigns/{other.id}"):
         assert "Ana" in client.get(url).text, url  # back everywhere, same stage
 
 
-def test_add_contact_to_campaign_from_all_contacts(client, session, campaign):
-    other = camp_svc.create_campaign(session, {"name": "Partnerships"})
-    archived = camp_svc.create_campaign(session, {"name": "Old one"})
-    camp_svc.set_archived(session, archived, True)
-    contact, _ = add(session, campaign, first_name="Ana")
+# ---- Add from another campaign ------------------------------------------------------------
 
-    panel = client.get(f"/contacts/{contact.id}/panel").text
-    assert "Add to campaign" in panel
-    options = re.findall(r'<option value="(\d+)">([^<]+)</option>', panel)
-    assert options == [(str(other.id), "Partnerships")]  # not the one she's in, not archived ones
+def test_add_people_from_another_campaign(client, session, campaign):
+    old = camp_svc.create_campaign(session, {"name": "Old one"})
+    ana, e_ana = add(session, old, first_name="Ana", email="ana@x.ch")
+    bo, _ = add(session, old, first_name="Bo")
+    here, _ = add(session, old, first_name="Cy")
+    svc.enroll(session, campaign.id, here)
+    svc.move_stage(session, e_ana, svc.stage_for_role(session, old.id, "contacted").id)
+    camp_svc.set_archived(session, old, True)
 
-    r = client.post(f"/contacts/{contact.id}/enroll", data={"campaign_id": other.id})
+    assert "Add from another campaign" in client.get(f"/campaigns/{campaign.id}").text
+    html = client.get(f"/campaigns/{campaign.id}/contacts/reuse").text
+    assert "Old one (archived) (2)" in html  # archived campaigns count; Cy is already here
+    assert f'value="{ana.id}"' in html and f'value="{bo.id}"' in html and f'value="{here.id}"' not in html
+    assert html.count("already contacted") == 1  # Ana
+
+    r = client.post(f"/campaigns/{campaign.id}/contacts/reuse", data={"ids": [str(ana.id), str(bo.id)]})
     events = json.loads(hx(r))
-    assert events["toast"]["message"] == "Ana added to “Partnerships” (To contact)." and events["contactsChanged"]
-    assert "Already in every campaign." in r.text and "Add to campaign" not in r.text
-    enrollment = session.exec(select(Enrollment).where(Enrollment.campaign_id == other.id)).one()
-    assert enrollment.stage_id == svc.stage_for_role(session, other.id, "new").id
-    assert "Ana" in client.get(f"/campaigns/{other.id}").text
+    assert events["toast"]["message"] == f"2 people added to “{campaign.name}” (To contact)."
+    assert events["closeDrawer"] is True and events["contactsChanged"]
+    names = lambda c: {row.name for row in svc.campaign_rows(session, c.id)}  # noqa: E731
+    assert names(campaign) == {"Ana", "Bo", "Cy"} and names(old) == {"Ana", "Bo", "Cy"}
+    assert "Add from another campaign" not in client.get(f"/campaigns/{campaign.id}").text  # nobody left to add
 
-    r = client.post(f"/contacts/{contact.id}/enroll", data={"campaign_id": archived.id})
-    assert "Pick a campaign" in hx(r)
-    r = client.post(f"/contacts/{contact.id}/enroll", data={"campaign_id": ""})
-    assert "Pick a campaign" in hx(r)
+    client.post(events["toast"]["action"]["url"])  # Undo
+    session.expire_all()
+    assert names(campaign) == {"Cy"} and names(old) == {"Ana", "Bo", "Cy"}
 
 
-def test_add_to_campaign_hint_when_no_campaigns(client, session):
-    contact = svc.apply_to_contact(session, Contact(), {"first_name": "Solo"}, "overwrite")
-    session.commit()
-    panel = client.get(f"/contacts/{contact.id}/panel").text
-    assert "Not in any campaign." in panel and "Create a campaign" in panel and "Add to campaign" not in panel
+def test_people_removed_from_every_campaign_can_still_be_added_back(client, session, campaign):
+    contact, enrollment = add(session, campaign, first_name="Ana")
+    client.post(f"/enrollments/{enrollment.id}/remove")
+    html = client.get(f"/campaigns/{campaign.id}/contacts/reuse").text
+    assert "Not in any campaign (1)" in html and "Ana" in html
+    r = client.post(f"/campaigns/{campaign.id}/contacts/reuse", data={"ids": str(contact.id)})
+    assert "Ana added to" in json.loads(hx(r))["toast"]["message"]
+    assert "Ana" in client.get(f"/campaigns/{campaign.id}/rows").text
+
+
+def test_reuse_needs_a_selection_and_ignores_deleted_people(client, session, campaign):
+    other = camp_svc.create_campaign(session, {"name": "Other"})
+    gone, _ = add(session, other, first_name="Gone")
+    client.post(f"/contacts/{gone.id}/archive")
+    assert "Everyone you have is already in this campaign" in client.get(f"/campaigns/{campaign.id}/contacts/reuse").text
+    for data in ({}, {"ids": "abc"}, {"ids": str(gone.id)}):
+        assert "Select at least one person." in hx(client.post(f"/campaigns/{campaign.id}/contacts/reuse", data=data))
+
+
+def test_the_old_all_contacts_address_leads_to_campaigns(client):
+    r = client.get("/contacts", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/campaigns"
+    assert "All contacts" not in client.get("/campaigns").text
 
 
 def test_table_page_search_and_rows_endpoint(client, session, campaign):
@@ -281,19 +302,6 @@ def test_table_page_search_and_rows_endpoint(client, session, campaign):
     rows = client.get(f"/campaigns/{campaign.id}/rows", params={"q": "cafe"}).text
     assert "Élise" in rows and "Bo" not in rows and "1 of 2" in rows
     assert "No contacts match" in client.get(f"/campaigns/{campaign.id}/rows", params={"q": "zzz"}).text
-
-
-def test_all_contacts_page_panel_save_and_archive(client, session, campaign):
-    contact, _ = add(session, campaign, first_name="Ana")
-    assert "Ana" in client.get("/contacts").text
-    r = client.get(f"/contacts/{contact.id}/panel")
-    assert campaign.name in r.text
-    r = client.post(f"/contacts/{contact.id}", data={"first_name": "Ana", "role": "Buyer"})
-    assert "Contact saved." in hx(r)
-    r = client.post(f"/contacts/{contact.id}/archive")
-    assert "closeDrawer" in hx(r)
-    assert "Ana" not in client.get("/contacts/rows").text
-    assert "Ana" not in client.get(f"/campaigns/{campaign.id}").text
 
 
 # ---- Import flow over HTTP ----------------------------------------------------------------
@@ -347,37 +355,19 @@ def test_import_commit_with_invalid_mapping_shows_error(client, campaign):
     assert r.status_code == 422 and "at least one column" in r.text
 
 
+def test_import_warns_about_people_contacted_in_another_campaign(client, session, campaign):
+    coffee = camp_svc.create_campaign(session, {"name": "Coffee"})
+    _, e = add(session, coffee, first_name="Ana", email="ana@x.ch")
+    add(session, coffee, first_name="Bo", email="bo@x.ch")  # in Coffee, never contacted
+    svc.move_stage(session, e, svc.stage_for_role(session, coffee.id, "contacted").id)
 
-# ---- All contacts: bulk delete ------------------------------------------------------------------
+    map_url = upload(client, campaign, b"Name,Email\nAna,ana@x.ch\nBo,bo@x.ch\nCy,cy@x.ch\n").headers["location"]
+    page = client.get(map_url).text
+    assert "You already contacted 1 of these people in “Coffee”." in page and "Import 3 contacts" in page
+    form = {"col_0": "full_name", "col_1": "email", "strategy": "fill", "skip_contacted": "1"}
+    analysis = client.post(f"{map_url}/analyse", data=form).text
+    assert "Import 2 contacts" in analysis and "2 will be imported, 1 skipped." in analysis and "checked> Leave" in analysis
 
-def test_all_contacts_bulk_delete_and_undo(client, session, campaign):
-    import json
-    from app.models import Contact
-    from app.services import contacts as csvc
-    from app.services.contacts import ContactForm
-    people = []
-    for name in ("Ana", "Ben", "Cleo"):
-        clean = ContactForm.from_mapping({"first_name": name, "email": f"{name.lower()}@x.example"}).validate()
-        contact = csvc.apply_to_contact(session, Contact(), clean, "overwrite")
-        csvc.enroll(session, campaign.id, contact)
-        session.commit()
-        people.append(contact)
-    html = client.get("/contacts").text
-    assert "data-select-all" in html and f'data-select-id="{people[0].id}"' in html and "Delete contacts" in html
-    r = client.post("/contacts/bulk-delete", data={"ids": [str(people[0].id), str(people[1].id)]})
-    events = json.loads(r.headers["HX-Trigger"])
-    assert events["toast"]["message"] == "2 contacts deleted from all contacts and campaigns."
-    undo_url = events["toast"]["action"]["url"]
-    page = client.get("/contacts/rows").text
-    assert "Ana" not in page and "Ben" not in page and "Cleo" in page
-    assert "Ana" not in client.get(f"/campaigns/{campaign.id}/rows").text
-    r = client.post(undo_url)
-    assert json.loads(r.headers["HX-Trigger"])["toast"]["message"] == "2 contacts restored."
-    assert "Ana" in client.get("/contacts/rows").text and "Ben" in client.get("/contacts/rows").text
-    r = client.post(undo_url)  # a token works once
-    assert "Too late" in r.headers["HX-Trigger"]
-
-
-def test_bulk_delete_with_nothing_selected(client):
-    r = client.post("/contacts/bulk-delete", data={"ids": ["abc"]})
-    assert "Select at least one contact." in r.headers["HX-Trigger"]
+    r = client.post(map_url, data=form)
+    assert "Import done: 2 contacts added to the campaign, 1 new, 1 existing updated, 1 rows skipped." in r.text
+    assert {row.name for row in svc.campaign_rows(session, campaign.id)} == {"Bo", "Cy"}

@@ -264,7 +264,6 @@ class Row:
     contact: Contact
     company: Company | None
     stage: Stage | None = None
-    campaigns: list = field(default_factory=list)
 
     @property
     def name(self) -> str:
@@ -314,32 +313,65 @@ def campaign_rows(session: Session, campaign_id: int, q: str = "", stage_id: int
     return rows
 
 
-def all_contact_rows(session: Session, q: str = "", sort: str = "name") -> list[Row]:
-    query = (
-        select(Contact, Company)
-        .outerjoin(Company, Company.id == Contact.company_id)
-        .where(Contact.archived_at.is_(None))
-    )
-    rows = {c.id: Row(None, c, comp) for c, comp in session.exec(query)}
-    memberships = session.exec(
-        select(Enrollment, Campaign, Stage)
+def contacted_elsewhere(session: Session, campaign_id: int) -> dict[int, list[str]]:
+    """Who was already contacted in another campaign: contact id -> campaign names. Counts archived campaigns
+    and people since removed from one: they got an email from you all the same."""
+    found: dict[int, list[str]] = {}
+    rows = session.exec(
+        select(Enrollment, Campaign.name, Stage.system_role)
         .join(Campaign, Campaign.id == Enrollment.campaign_id)
         .join(Stage, Stage.id == Enrollment.stage_id)
-        .where(Enrollment.archived_at.is_(None), Campaign.archived_at.is_(None))
+        .where(Enrollment.campaign_id != campaign_id).order_by(Campaign.name, Campaign.id)
     )
-    for enrollment, campaign, stage in memberships:
-        if enrollment.contact_id in rows:
-            rows[enrollment.contact_id].campaigns.append((campaign, stage, enrollment))
-    result = list(rows.values())
-    if q.strip():
-        result = [r for r in result if _matches(r, q)]
-    if sort == "company":
-        result.sort(key=SORTS["company"][1])
-    elif sort == "added":
-        result.sort(key=lambda r: -r.contact.created_at.timestamp())
-    else:
-        result.sort(key=SORTS["name"][1])
-    return result
+    for enrollment, name, role in rows:
+        if enrollment.last_contacted_at is not None or role not in (None, "new"):
+            names = found.setdefault(enrollment.contact_id, [])
+            if name not in names:
+                names.append(name)
+    return found
+
+
+# ---- Adding people from another campaign ----------------------------------------------------
+
+NO_CAMPAIGN = "none"  # people who were removed from every campaign
+
+
+@dataclass
+class Source:
+    key: str  # a campaign id, or NO_CAMPAIGN
+    name: str
+    rows: list[Row]
+
+
+def reusable_people(session: Session, campaign_id: int) -> list[Source]:
+    """People you already have who aren't in this campaign, grouped by the campaign they're in (archived
+    campaigns included)."""
+    here = set(session.exec(select(Enrollment.contact_id).where(
+        Enrollment.campaign_id == campaign_id, Enrollment.archived_at.is_(None))))
+    people = {c.id: (c, comp) for c, comp in session.exec(
+        select(Contact, Company).outerjoin(Company, Company.id == Contact.company_id)
+        .where(Contact.archived_at.is_(None))) if c.id not in here}
+    grouped: dict[int, Source] = {}
+    in_a_campaign = set()
+    for enrollment, campaign, stage in session.exec(
+        select(Enrollment, Campaign, Stage).join(Campaign, Campaign.id == Enrollment.campaign_id)
+        .join(Stage, Stage.id == Enrollment.stage_id)
+        .where(Enrollment.archived_at.is_(None))
+        .order_by(Campaign.archived_at.is_not(None), Campaign.updated_at.desc(), Campaign.id)
+    ):
+        if enrollment.contact_id not in people:
+            continue
+        in_a_campaign.add(enrollment.contact_id)
+        name = campaign.name + (" (archived)" if campaign.archived_at else "")
+        source = grouped.setdefault(campaign.id, Source(str(campaign.id), name, []))
+        source.rows.append(Row(enrollment, *people[enrollment.contact_id], stage))
+    sources = list(grouped.values())
+    alone = [Row(None, c, comp) for cid, (c, comp) in people.items() if cid not in in_a_campaign]
+    if alone:
+        sources.append(Source(NO_CAMPAIGN, "Not in any campaign", alone))
+    for source in sources:
+        source.rows.sort(key=SORTS["name"][1])
+    return sources
 
 
 def company_names(session: Session) -> list[str]:

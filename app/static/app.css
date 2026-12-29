@@ -354,8 +354,6 @@ body.is-dragging .stage-tab[data-stage-id]:not([data-stage-id=""]) { border-styl
 .add-campaign summary { list-style: none; display: inline-flex; width: auto; }
 .add-campaign summary::-webkit-details-marker { display: none; }
 .add-campaign[open] summary { display: none; }
-.add-campaign-form { display: flex; gap: 8px; }
-.add-campaign-form select { flex: 1; min-width: 0; }
 .danger-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .danger-actions .btn { margin-top: 0; }
 .toast { display: flex; align-items: center; gap: 14px; }
@@ -530,6 +528,14 @@ tr.is-ignored .map-header, tr.is-ignored .map-samples { opacity: .45; text-decor
 .meeting-chip { font-weight: 600; color: var(--accent); }
 .meeting-list li { padding: 4px 0; }
 .meeting-list .meeting-cancelled strong, .meeting-list .meeting-gone strong { text-decoration: line-through; color: var(--text-muted); }
+
+/* ---- Add from another campaign ---- */
+.pick-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.pick-list li { border-top: 1px solid var(--border); }
+.pick-list li:first-child { border-top: 0; }
+.pick-list label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center;
+  padding: 9px 0; cursor: pointer; font-weight: 400; }
+.pick-list input { width: auto; margin: 0; }
 
 /* ---- Referrals ---- */
 .referral-panel { margin-bottom: 14px; }

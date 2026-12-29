@@ -414,18 +414,10 @@
     if (e.target.closest("[data-bulk-remove]")) {
       const n = selected.size;
       const ok = await askConfirm({ dataset: {
-        confirm: `Remove ${n} contact${n > 1 ? "s" : ""} from this campaign? They stay in All contacts. You can undo right after.`,
+        confirm: `Remove ${n} contact${n > 1 ? "s" : ""} from this campaign? You can undo right after.`,
         confirmOk: "Remove" } });
       if (ok) htmx.ajax("POST", bulkBar().getAttribute("hx-post"), { values: { action: "remove", ids: [...selected] }, swap: "none" });
     }
-  });
-  document.addEventListener("click", async (e) => {
-    if (!e.target.closest("[data-bulk-delete]")) return;
-    const n = selected.size;
-    const ok = await askConfirm({ dataset: {
-      confirm: `Delete ${n} contact${n > 1 ? "s" : ""} from all contacts and every campaign? You can undo right after.`,
-      confirmOk: `Delete ${n} contact${n > 1 ? "s" : ""}` } });
-    if (ok) htmx.ajax("POST", bulkBar().getAttribute("hx-post"), { values: { ids: [...selected] }, swap: "none" });
   });
   document.addEventListener("click", async (e) => {
     const btn = e.target.closest("[data-bulk-draft]");
@@ -445,6 +437,21 @@
   // The Move button submits the bar; add the selected ids to that request.
   document.body.addEventListener("htmx:configRequest", (e) => {
     if (e.detail.elt === bulkBar()) e.detail.parameters.ids = [...selected];
+  });
+
+  // ---- "Add from another campaign": tick people, or everyone at once ----------------------
+  document.addEventListener("change", (e) => {
+    const list = e.target.closest("[data-pick-list]");
+    if (!list) return;
+    const boxes = [...list.querySelectorAll("[name=ids]")];
+    if (e.target.matches("[data-pick-all]")) boxes.forEach((b) => { b.checked = e.target.checked; });
+    const n = boxes.filter((b) => b.checked).length;
+    const all = list.querySelector("[data-pick-all]");
+    all.checked = n === boxes.length;
+    all.indeterminate = n > 0 && n < boxes.length;
+    const add = document.querySelector("[data-pick-add]");
+    add.disabled = n === 0;
+    add.textContent = n ? `Add ${n} ${n === 1 ? "person" : "people"}` : "Add";
   });
 
   // ---- Keep an open panel in sync when its contact changes elsewhere (drag, undo, bulk) --
@@ -488,10 +495,9 @@
       return;
     }
     const remove = action === "remove";
-    const others = Number(d.ctxCampaigns || 0);
     const ok = await askConfirm({ dataset: remove
-      ? { confirm: `Remove ${d.ctxName} from “${d.ctxCampaign}”? The contact stays in All contacts.`, confirmOk: "Remove" }
-      : { confirm: `Delete ${d.ctxName} from all contacts?${others ? ` They'll also be removed from ${others} campaign${others > 1 ? "s" : ""}.` : ""} You can undo right after.`,
+      ? { confirm: `Remove ${d.ctxName} from “${d.ctxCampaign}”? You can undo right after.`, confirmOk: "Remove" }
+      : { confirm: `Delete ${d.ctxName} from every campaign? You can undo right after.`,
           confirmOk: "Delete contact" } });
     if (!ok) return;
     const url = remove ? `/enrollments/${d.ctxEnrollment}/remove` : `/contacts/${d.ctxContact}/archive`;

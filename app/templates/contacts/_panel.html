@@ -112,10 +112,10 @@
 
     <section class="drawer-section danger-zone danger-actions">
       <button type="button" class="btn btn-danger-ghost btn-small" hx-post="/enrollments/{{ enrollment.id }}/remove"
-              hx-swap="none" data-confirm="Remove {{ name }} from “{{ campaign.name }}”? The contact stays in All contacts."
+              hx-swap="none" data-confirm="Remove {{ name }} from “{{ campaign.name }}”? You can undo right after."
               data-confirm-ok="Remove">{{ icon('archive', 14) }} Remove from campaign</button>
       <button type="button" class="btn btn-danger-ghost btn-small" hx-post="/contacts/{{ contact.id }}/archive"
-              hx-swap="none" data-confirm="Delete {{ name }} from all contacts?{% if other_campaigns %} They'll also be removed from {{ other_campaigns | length }} other campaign{{ 's' if other_campaigns | length > 1 }}.{% endif %} You can undo right after."
+              hx-swap="none" data-confirm="Delete {{ name }}?{% if other_campaigns %} They'll also be removed from {{ other_campaigns | length }} other campaign{{ 's' if other_campaigns | length > 1 }}.{% endif %} You can undo right after."
               data-confirm-ok="Delete contact">{{ icon('trash', 14) }} Delete contact</button>
     </section>
   </div>
