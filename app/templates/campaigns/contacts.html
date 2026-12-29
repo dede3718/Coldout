@@ -25,6 +25,10 @@
     <a class="btn btn-primary" href="/campaigns/{{ campaign.id }}/import">{{ icon('upload', 16) }} Import CSV</a>
     <button type="button" class="btn btn-ghost" hx-get="/campaigns/{{ campaign.id }}/contacts/new"
             hx-target="#drawer-body" hx-swap="innerHTML">{{ icon('plus', 16) }} Add one contact</button>
+    {% if can_reuse %}
+    <button type="button" class="btn btn-ghost" hx-get="/campaigns/{{ campaign.id }}/contacts/reuse"
+            hx-target="#drawer-body" hx-swap="innerHTML">{{ icon('users', 16) }} Add from another campaign</button>
+    {% endif %}
   </div>
 </div>
 <div hidden hx-get="/campaigns/{{ campaign.id }}" hx-trigger="contactsChanged from:body" hx-select="main" hx-target="main" hx-swap="outerHTML"></div>

@@ -100,6 +100,13 @@ def remove_enrollments(session: Session, enrollments: list[Enrollment]) -> str |
     return undo.register("remove", snapshots) if snapshots else None
 
 
+def undo_added(enrollments: list[Enrollment]) -> str | None:
+    """Undo token for people just added to a campaign (already saved): undoing takes them out again."""
+    now = utcnow()
+    snapshots = [{**_snapshot(e), "archived_at": now, "after": _state(e)} for e in enrollments]
+    return undo.register("remove", snapshots) if snapshots else None
+
+
 @dataclass
 class UndoResult:
     restored: int = 0

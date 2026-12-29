@@ -11,6 +11,9 @@
     </form>
     {% elif tab != 'settings' %}
     <a class="btn btn-ghost" href="/campaigns/{{ campaign.id }}/import">{{ icon('upload', 16) }} Import CSV</a>
+    {% if can_reuse %}
+    <button type="button" class="btn btn-ghost" hx-get="/campaigns/{{ campaign.id }}/contacts/reuse" hx-target="#drawer-body" hx-swap="innerHTML">{{ icon('users', 16) }} Add from another campaign</button>
+    {% endif %}
     <button type="button" class="btn btn-primary" data-shortcut="a"
             hx-get="/campaigns/{{ campaign.id }}/contacts/new" hx-target="#drawer-body" hx-swap="innerHTML">
       {{ icon('plus', 16) }} Add contact <kbd>A</kbd>
