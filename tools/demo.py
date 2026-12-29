@@ -40,7 +40,7 @@ from sqlmodel import Session, select  # noqa: E402
 from app.db import make_engine, run_migrations  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.models import Contact, Enrollment, Judgment, Meeting, Message, Referral, utcnow  # noqa: E402
-from app.services import campaigns, contacts, drafting, email_texts, mail_sync, pipeline  # noqa: E402
+from app.services import campaigns, contacts, drafting, email_texts, mail_sync, pipeline, referrals  # noqa: E402
 from app.services.contacts import ContactForm  # noqa: E402
 from app.services.drafting import DraftResult  # noqa: E402
 from app.services.mailbox import SIGN_INS  # noqa: E402
@@ -67,17 +67,17 @@ Jonas Frei|Trader|Limmat Commodities|1|1|
 Oskar Nowak|Head of quality|Bern Kaffeelager|1|3|
 Amina Yusuf|Field officer|Sidama Growers|1|2|
 Paul Girard|Buyer|Marché du Léman|1|1|
-Grace Brown|Head roaster|Rösterei Saane|2|8|
-Mariana Oliveira|Sales director|Goldleaf Green Traders|2|9|
-Peter Achieng|Station manager|Nyeri Washing Station|2|7|
-Yuki Tanaka|Green buyer|Hoshi Coffee|2|6|
+Grace Brown|Head roaster|Rösterei Saane|2|1|
+Mariana Oliveira|Sales director|Goldleaf Green Traders|2|2|
+Peter Achieng|Station manager|Nyeri Washing Station|1|7|
+Yuki Tanaka|Green buyer|Hoshi Coffee|1|6|
 Femke de Vries|Head of sourcing|Valais Coffee Importers|3|0|Happy to help. Before I say yes, who else are you talking to, and will the report name our company?
-Samuel Keller|Founder|Rösterei Rheintal|3|1|Sounds interesting, count me in. The second week of January is quiet for us, so pick a day.
-Aylin Demir|Export manager|Huila Direct|3|1|Bonjour, je suis en congé cette semaine. Pouvez-vous me réécrire en janvier ?
-Marc Dubois|Category manager|Marché du Léman|3|2|I am not the right person for this. Try Léa, she runs our coffee range.
+Samuel Keller|Founder|Rösterei Rheintal|6|1|Sounds interesting, count me in. The second week of January is quiet for us, so pick a day.
+Aylin Demir|Export manager|Huila Direct|4|1|Bonjour, je suis en congé cette semaine. Pouvez-vous me réécrire en janvier ?
+Marc Dubois|Category manager|Marché du Léman|9|2|I am not the right person for this. Try Léa, she runs our coffee range.
 Giulia Colombo|Coffee buyer|Épicerie Gruyère|4|2|Which period are you looking at? We changed suppliers in 2024.
 Clara Fontana|Owner|Bar Centrale Lugano|4|3|Can you tell me what you want to know about prices?
-Henrik Olsen|Roaster|Fjord Kaffe|5|3|Thanks. Is this for a university or for a company?
+Henrik Olsen|Roaster|Fjord Kaffe|4|3|Thanks. Is this for a university or for a company?
 Rafael Souza|Quality control lead|Tamarindo Farmers Union|6|1|Yes, I can do it after the harvest meeting. Send me some times.
 Florian Meier|Barista trainer|Kaffeehaus Copán|7|3|Yes, gladly. I booked Thursday 14 January at 10:00.
 Inês Duarte|Green coffee buyer|Atlântico Trading|7|6|Friday 15 January at 14:30 works for me.
@@ -230,7 +230,7 @@ def fill(session, name, ask, about, people, subject, first, follow, language="En
         if not int(step):
             continue
         at = now - timedelta(days=int(days or 0), hours=3)
-        wrote = at - timedelta(days=4) if says else at
+        wrote = at - timedelta(days=4 if says else 6 if step == "2" else 0)
         enrollment.created_at = wrote - timedelta(days=2)
         session.add(Message(enrollment_id=enrollment.id, direction="out", status="sent", subject=subject,
                             body=first.replace("[first name]", given).split("[one")[0].strip(), sent_at=wrote,
@@ -243,11 +243,17 @@ def fill(session, name, ask, about, people, subject, first, follow, language="En
             session.add(reply)
             session.flush()
             if who in READ:
-                for key, answer, p in (("reply_language", READ[who][0], .97), ("reply_outcome", READ[who][1], .71),
+                for key, answer, p in (("reply_language", READ[who][0], .97), ("reply_outcome", READ[who][1], .71 if step == "3" else .95),
                                        ("reply_stop", "no", .02)):
                     session.add(Judgment(message_id=reply.id, question_key=key, answer=answer, probability=p, model="jev"))
             if who == "Marc Dubois":
-                session.add(Referral(enrollment_id=enrollment.id, message_id=reply.id, first_name="L\u00e9a", email=""))
+                referral = Referral(enrollment_id=enrollment.id, message_id=reply.id, first_name="L\u00e9a", email="")
+                session.add(referral)
+                session.flush()
+                referrals.add_contact(session, referral, source="ai", commit=False)
+        if step == "2":
+            session.add(Message(enrollment_id=enrollment.id, direction="out", status="sent", subject=f"Re: {subject}",
+                                body=follow.replace("[first name]", given), sent_at=at, external_id=f"fu:{enrollment.id}|e{enrollment.id}"))
         if int(step) > 1:
             target = pipeline.role_stage(session, campaign.id, ROLES[int(step)])
             if target is not None:

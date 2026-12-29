@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse
 from sqlmodel import Session
 
 from app.db import get_session
-from app.models import Campaign, Enrollment, Referral
+from app.models import Campaign, Contact, Enrollment, Referral
 from app.services import referrals
 from app.services.contacts import display_name
 from app.web import hx_events, redirect
@@ -32,11 +32,16 @@ def _pending(session: Session, referral_id: int) -> Referral:
 @router.post("/referrals/{referral_id}/add")
 def referral_add(referral_id: int, session: SessionDep):
     referral = _pending(session, referral_id)
-    contact, added = referrals.add_contact(session, referral)
-    campaign = session.get(Campaign, session.get(Enrollment, referral.enrollment_id).campaign_id)
+    contact, added = referrals.add_contact(session, referral, commit=False)
+    declined = referrals.decline_referrer(session, referral)
+    session.commit()
+    enrollment = session.get(Enrollment, referral.enrollment_id)
+    campaign = session.get(Campaign, enrollment.campaign_id)
     name = display_name(contact)
     message = (f"{name} added to “{campaign.name}” (To contact)." if added
                else f"{name} was already in “{campaign.name}”.")
+    if declined is not None:
+        message += f" {display_name(session.get(Contact, enrollment.contact_id))} moved to {declined.name}."
     return HTMLResponse("", headers=hx_events(toast=(message, "success"), contactsChanged=True))
 
 

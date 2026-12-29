@@ -18,10 +18,13 @@ def verdict_from_judgments(rows: list[Judgment]) -> reply_sorting.Verdict | None
         return None
     if by_key["reply_outcome"].answer not in reply_sorting.OUTCOMES:
         return None
+    email, name = by_key.get("referral_email"), by_key.get("referral_name")
     return reply_sorting.Verdict(
         language=by_key["reply_language"].answer, language_p=by_key["reply_language"].probability or 0,
         outcome=by_key["reply_outcome"].answer, outcome_p=by_key["reply_outcome"].probability or 0,
-        stop_p=by_key["reply_stop"].probability or 0, model=by_key["reply_outcome"].model)
+        stop_p=by_key["reply_stop"].probability or 0, model=by_key["reply_outcome"].model,
+        referral_email=email.answer if email else None, referral_p=(email.probability or 0) if email else 0,
+        referral_name=name.answer if name else None, referral_name_p=(name.probability or 0) if name else 0)
 
 
 @dataclass

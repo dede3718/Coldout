@@ -6,7 +6,8 @@ Sent (To/Cc a contact):
 - in "Contacted", 24h+ later         -> "Follow-up sent", one follow-up counted
 - in "Follow-up sent", 24h+ later    -> one more follow-up counted, contact date updated
 Received (from a contact):
-- waiting (To contact / Contacted / Follow-up sent) -> "Replied"
+- waiting (To contact / Contacted / Follow-up sent / Awaiting reply) -> "Replied", or straight to the right stage
+  when Jev is sure what they answered (reply_sorting.decide)
 - automatic replies (out of office) -> recorded, nobody moves
 Both:
 - any other stage (Replied, Accepted, ...) -> nothing moves; the email is just recorded
@@ -297,9 +298,9 @@ def _ask_jev(session: Session, enrollment: Enrollment, subject: str, body: str, 
 
 
 def _save_verdict(session: Session, enrollment: Enrollment, message: Message | None,
-                  verdict: reply_sorting.Verdict) -> str:
+                  verdict: reply_sorting.Verdict, add_person: bool) -> str:
     """Keep Jev's raw answers (shown in the panel and in Replied) and log the tiny cost. If they sent you to
-    someone else, add or suggest that person. Returns what happened with them, in plain words."""
+    someone else, add that person (add_person) or suggest them. Returns what happened with them, in plain words."""
     message_id = message.id if message is not None else None
     for key, answer, p in (("reply_language", verdict.language, verdict.language_p),
                            ("reply_outcome", verdict.outcome, verdict.outcome_p),
@@ -319,10 +320,8 @@ def _save_verdict(session: Session, enrollment: Enrollment, message: Message | N
     referral = referrals.suggest(session, enrollment, message_id, *person) if person else None
     if referral is None:
         return ""
-    sure = (verdict.is_english and verdict.outcome_p >= reply_sorting.AUTO_OUTCOME
-            and verdict.stop_p < reply_sorting.STOP_MAYBE
-            and verdict.referred_person(referrals.AUTO_PROBABILITY) is not None)
-    if sure and referrals.add_automatically(session, referral):
+    if add_person:
+        referrals.add_contact(session, referral, source="ai", commit=False)
         stage = csvc.stage_for_role(session, enrollment.campaign_id, "new")
         return f"added {referrals.label(referral)} to {stage.name}"
     return f"suggested {referrals.label(referral)} as a new contact"
@@ -330,9 +329,9 @@ def _save_verdict(session: Session, enrollment: Enrollment, message: Message | N
 
 def apply_reply(session: Session, enrollment: Enrollment, stage: Stage, subject: str,
                 at: datetime, key: str, body: str | None = None, sorter=None) -> tuple[str, str]:
-    """Apply one received reply. Waiting contacts move to Replied, or, when Jev is sure about an English
+    """Apply one received reply. Waiting contacts move to Replied, or, when Jev is sure about the
     reply, straight to the right stage. Others just get it recorded."""
-    verdict = None
+    verdict = decision = None
     if stage.system_role == "their_turn" and _newer_email(session, enrollment, "out", at):
         outcome, action = "recorded", "older than your last answer — recorded only"
     elif stage.system_role in WAITING_FOR_REPLY:
@@ -342,8 +341,11 @@ def apply_reply(session: Session, enrollment: Enrollment, stage: Stage, subject:
             roles = {s.system_role for s in session.exec(
                 select(Stage).where(Stage.campaign_id == enrollment.campaign_id, Stage.archived_at.is_(None)))}
             decision = reply_sorting.decide(verdict, roles, error)
-        else:
-            decision = None  # no text to judge (or Jev not wired in): the plain rule
+            if decision.add_person and referrals.turned_down(
+                    session, enrollment, *verdict.referred_person(referrals.AUTO_PROBABILITY)):
+                decision = reply_sorting.Decision(
+                    False, "replied", "they refer you to someone you removed or dismissed before")
+        # else: no text to judge (or Jev not wired in), so the plain rule
         if decision is not None and decision.auto and decision.role is None:
             outcome, action = "auto_reply", f"{decision.reason} — nobody moved"
         elif decision is not None and decision.auto:
@@ -360,7 +362,8 @@ def apply_reply(session: Session, enrollment: Enrollment, stage: Stage, subject:
     message = _record_message(session, enrollment, "in", subject, at, key, body)
     if verdict is not None:
         session.flush()
-        referred = _save_verdict(session, enrollment, message, verdict)
+        referred = _save_verdict(session, enrollment, message, verdict,
+                                 decision is not None and decision.add_person)
         action += f"; {referred}" if referred else ""
     return outcome, action
 

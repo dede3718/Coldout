@@ -1,7 +1,8 @@
 """Talk to my colleague X": X becomes a contact in the same campaign.
 
-- Jev is sure (a confident English reply, and sure who is meant): X is added to "To contact" by itself.
-- Otherwise X is suggested in the campaign and in the referrer's panel, added with one click.
+- Jev is sure of the reply and of who is meant: X is added to "To contact" by itself, and whoever referred you
+  moves to "Declined" (mail_sync.apply_reply).
+- Otherwise X is suggested in the campaign and in the referrer's panel; one click does the same two things.
 Nobody is emailed: X waits in "To contact" like everyone else. Someone named without an email address is added
 too, without one, so you know whom to look up.
 """
@@ -11,14 +12,15 @@ from dataclasses import dataclass
 from sqlmodel import Session, select
 
 from app.models import Campaign, Company, Contact, Enrollment, Referral, Stage, utcnow
-from app.services import contacts as csvc
+from app.services import contacts as csvc, pipeline
 from app.services.contacts import ContactForm, display_name, fold
+from app.services.reply_sorting import AUTO_PERSON as AUTO_PROBABILITY, SUGGEST_PERSON as MIN_PROBABILITY  # noqa: F401
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 GENERIC_LOCAL_PARTS = {"info", "contact", "office", "hello", "sales", "admin", "support", "team", "mail", "kontakt",
                        "bureau", "accueil", "service", "secretariat", "sekretariat", "enquiries", "inquiries"}
-MIN_PROBABILITY = 0.6   # how sure Jev must be about who is meant to suggest them
-AUTO_PROBABILITY = 0.8  # ... and to add them without asking
+# Whoever referred you is still in one of these when you accept: they move to Declined. Later stages stay.
+REFERRER_ROLES = ("contacted", "follow_up", "replied", "your_turn", "their_turn")
 MAX_CANDIDATES = 10
 
 
@@ -102,19 +104,30 @@ def guess_name(email: str) -> tuple[str, str]:
     return first, last
 
 
-def suggest(session: Session, enrollment: Enrollment, message_id: int | None, email: str,
-            name: str = "") -> Referral | None:
-    """Store a pending suggestion, once per referrer and person. The name is what the reply says, if anything;
-    otherwise it's guessed from the address."""
-    if name:
-        first, _, last = name.partition(" ")
-    else:
-        first, last = guess_name(email)
+def _split_name(email: str, name: str) -> tuple[str, str]:
+    """What the reply says, if anything; otherwise guessed from the address."""
+    if not name:
+        return guess_name(email)
+    first, _, last = name.partition(" ")
+    return first, last
+
+
+def _earlier(session: Session, enrollment: Enrollment, email: str, name: str) -> Referral | None:
+    """The same person, already referred by the same contact."""
     same = [Referral.email == email]
     if not email:
+        first, last = _split_name(email, name)
         same += [Referral.first_name == first, Referral.last_name == last]
-    if session.exec(select(Referral).where(Referral.enrollment_id == enrollment.id, *same)).first() is not None:
-        return None
+    return session.exec(select(Referral).where(Referral.enrollment_id == enrollment.id, *same)).first()
+
+
+def suggest(session: Session, enrollment: Enrollment, message_id: int | None, email: str,
+            name: str = "") -> Referral | None:
+    """Store a pending suggestion, once per referrer and person. None = you already added or dismissed them."""
+    earlier = _earlier(session, enrollment, email, name)
+    if earlier is not None:
+        return earlier if earlier.status == "pending" else None
+    first, last = _split_name(email, name)
     referral = Referral(enrollment_id=enrollment.id, message_id=message_id, email=email,
                         first_name=first[:100], last_name=last[:100])
     session.add(referral)
@@ -177,11 +190,11 @@ def referred_by(session: Session, campaign_id: int) -> dict[int, str]:
             for contact_id, people in _referrers(session, campaign_id).items()}
 
 
-def _known_person(session: Session, referral: Referral, campaign_id: int) -> Contact | None:
+def _known_person(session: Session, email: str, name: str, campaign_id: int) -> Contact | None:
     """The referred person if you already have them: same email, or without one the same full name in this campaign."""
-    if referral.email:
-        return session.exec(select(Contact).where(Contact.email == referral.email)).first()
-    name = fold(label(referral))
+    if email:
+        return session.exec(select(Contact).where(Contact.email == email)).first()
+    name = fold(name)
     if " " not in name:
         return None  # "Maria" alone could be anyone
     return next((c for c in session.exec(
@@ -189,19 +202,30 @@ def _known_person(session: Session, referral: Referral, campaign_id: int) -> Con
         .where(Enrollment.campaign_id == campaign_id)) if fold(display_name(c)) == name), None)
 
 
-def add_automatically(session: Session, referral: Referral) -> bool:
-    """Add the person without asking, unless you deleted them or took them out of this campaign before:
-    then it stays a suggestion."""
-    campaign_id = session.get(Enrollment, referral.enrollment_id).campaign_id
-    known = _known_person(session, referral, campaign_id)
-    if known is not None:
-        removed = session.exec(select(Enrollment.id).where(
-            Enrollment.campaign_id == campaign_id, Enrollment.contact_id == known.id,
-            Enrollment.archived_at.is_not(None))).first()
-        if known.archived_at is not None or removed is not None:
-            return False
-    add_contact(session, referral, source="ai", commit=False)
-    return True
+def turned_down(session: Session, enrollment: Enrollment, email: str, name: str) -> bool:
+    """You deleted this person, took them out of this campaign, or dismissed the suggestion before: they are
+    never added without asking."""
+    earlier = _earlier(session, enrollment, email, name)
+    if earlier is not None and earlier.status == "dismissed":
+        return True
+    known = _known_person(session, email, name, enrollment.campaign_id)
+    if known is None:
+        return False
+    removed = session.exec(select(Enrollment.id).where(
+        Enrollment.campaign_id == enrollment.campaign_id, Enrollment.contact_id == known.id,
+        Enrollment.archived_at.is_not(None))).first()
+    return known.archived_at is not None or removed is not None
+
+
+def decline_referrer(session: Session, referral: Referral) -> Stage | None:
+    """You accepted the person they sent you to, so the conversation with the referrer is over. Returns the
+    stage they moved to, or None if they stay where they are. Doesn't save by itself."""
+    enrollment = session.get(Enrollment, referral.enrollment_id)
+    declined = pipeline.role_stage(session, enrollment.campaign_id, "lost")
+    if declined is None or session.get(Stage, enrollment.stage_id).system_role not in REFERRER_ROLES:
+        return None
+    moved, _ = pipeline.move_enrollments(session, [enrollment], declined.id, commit=False)
+    return declined if moved else None
 
 
 def add_contact(session: Session, referral: Referral, source: str = "manual",
@@ -211,7 +235,7 @@ def add_contact(session: Session, referral: Referral, source: str = "manual",
     Returns (contact, newly enrolled)."""
     referrer_enrollment = session.get(Enrollment, referral.enrollment_id)
     referrer = session.get(Contact, referrer_enrollment.contact_id)
-    contact = _known_person(session, referral, referrer_enrollment.campaign_id)
+    contact = _known_person(session, referral.email, label(referral), referrer_enrollment.campaign_id)
     if contact is not None:
         contact.archived_at = None
         session.add(contact)
