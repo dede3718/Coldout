@@ -6,7 +6,7 @@ Sent (To/Cc a contact):
 - in "Contacted", 24h+ later         -> "Follow-up sent", one follow-up counted
 - in "Follow-up sent", 24h+ later    -> one more follow-up counted, contact date updated
 Received (from a contact):
-- waiting (To contact / Contacted / Follow-up sent / Awaiting reply) -> "Replied", or straight to the right stage
+- waiting (To contact / Contacted / Follow-up sent / Waiting for their reply) -> "Replied", or straight to the right stage
   when Jev is sure what they answered (reply_sorting.decide)
 - automatic replies (out of office) -> recorded, nobody moves
 Both:

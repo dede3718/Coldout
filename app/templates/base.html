@@ -33,7 +33,7 @@
 <body{% if mail.enabled and mail.provider == "google" %} data-gmail="{{ mail.address }}"{% endif %}{% if mail.enabled %} data-syncing{% endif %}>
   <div class="shell">
     <aside class="rail">
-      <a class="brand" href="/campaigns">{{ icon('snow', 26) }}<span>Coldout</span></a>
+      <a class="brand" href="/campaigns">{{ icon('snow', 34) }}<span>Coldout</span></a>
       {% block rail %}
       {% from "_macros.html" import icon, settings_link %}
       {% set mail = sync_settings() %}

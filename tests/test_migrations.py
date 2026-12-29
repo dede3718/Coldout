@@ -55,7 +55,7 @@ def test_migrated_stagechange_allows_sync_source(tmp_path):
 
 
 def test_renaming_stages_keeps_contacts_where_they_are(tmp_path):
-    """Old campaigns get "Needs reply" and "Awaiting reply"; own names stay, and downgrading undoes it."""
+    """Old campaigns get "Reply to them" and "Waiting for their reply"; own names stay, and downgrading undoes it."""
     from alembic import command
     from alembic.config import Config
     from sqlmodel import Session, select
@@ -76,7 +76,7 @@ def test_renaming_stages_keeps_contacts_where_they_are(tmp_path):
         waiting = contacts.stage_for_role(s, old.id, "their_turn")
         contacts.move_stage(s, enrollment, waiting.id)
         contacts.stage_for_role(s, own.id, "your_turn").name = "My turn"
-        s.add(PipelineTemplate(name="Mine", stages=[{"name": "Needs reply", "kind": "open", "color": "pink", "role": "your_turn"}]))
+        s.add(PipelineTemplate(name="Mine", stages=[{"name": "Reply to them", "kind": "open", "color": "pink", "role": "your_turn"}]))
         s.commit()
         ids = (old.id, own.id, enrollment.id, waiting.id)
 
@@ -86,7 +86,7 @@ def test_renaming_stages_keeps_contacts_where_they_are(tmp_path):
             return ({c: [x.name for x in s.exec(select(Stage).where(Stage.campaign_id == c).order_by(Stage.position))][4:6]
                      for c in ids[:2]}, s.exec(select(PipelineTemplate)).one().stages[0]["name"])
 
-    new = ({ids[0]: ["Needs reply", "Awaiting reply"], ids[1]: ["My turn", "Awaiting reply"]}, "Needs reply")
+    new = ({ids[0]: ["Reply to them", "Waiting for their reply"], ids[1]: ["My turn", "Waiting for their reply"]}, "Reply to them")
     assert names() == new
     cfg = Config(str(BASE_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(BASE_DIR / "migrations"))

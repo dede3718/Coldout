@@ -169,7 +169,7 @@ class PipelineStatus:
     follow_ups_due: int
     exhausted: int  # still no reply after the maximum number of follow-ups
     due_stages: dict[int, int]  # stage id -> how many of them are there
-    quiet: int = 0  # you answered, then no reply for follow_up_days ("Awaiting reply" for too long)
+    quiet: int = 0  # you answered, then no reply for follow_up_days ("Waiting for their reply" for too long)
     quiet_stage: Stage | None = None
 
 
