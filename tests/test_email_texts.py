@@ -30,7 +30,7 @@ def contacted(session, campaign, e, subject="Interview about sourcing"):
     from app.models import utcnow
     session.add(Message(enrollment_id=e.id, direction="out", status="sent", subject=subject, body="Dear Ana, ...",
                         sent_at=utcnow(), external_id=f"out:<{e.id}@x>|e{e.id}"))
-    pipeline.move_enrollments(session, [e], pipeline.role_stage(session, campaign.id, "follow_up").id)
+    pipeline.move_enrollments(session, [e], pipeline.role_stage(session, campaign.id, "contacted").id)
     session.commit()
 
 

@@ -49,7 +49,7 @@ def test_older_campaign_can_add_interview_stages_in_their_natural_place(session)
     assert offers["interview"] == ["Needs reply", "Awaiting reply", "Scheduling", "Interview scheduled"]
     assert offers["sales"][-1] == "Call done"
     svc.add_template_stages(session, campaign.id, "interview")
-    assert names(session, campaign) == ["To contact", "Contacted", "Follow-up due", "Replied", "Needs reply",
+    assert names(session, campaign) == ["To contact", "Contacted", "Follow-up sent", "Replied", "Needs reply",
                                         "Awaiting reply", "Scheduling", "Interview scheduled", "Won", "Lost"]
     positions = [s.position for s in svc.get_stages(session, campaign.id)]
     assert positions == sorted(positions)

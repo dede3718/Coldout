@@ -438,7 +438,7 @@
     }
     await draftFor([...selected]);
   });
-  // "Draft N emails" at the top of To contact and Follow-up due: everyone shown who has no draft yet.
+  // "Draft N emails" at the top of a stage: contacts to write to who have no draft yet.
   document.addEventListener("click", (e) => {
     const btn = e.target.closest("#draft-all");
     if (btn) draftFor(btn.dataset.draftIds.split(","));

@@ -3,10 +3,10 @@ Plain code, no AI: matching is by exact address against contact emails.
 
 Sent (To/Cc a contact):
 - waiting in "To contact"           -> "Contacted", dated when the email was sent
-- in "Follow-up due"                -> back to "Contacted", one follow-up counted
-- already "Contacted", 24h+ later   -> one follow-up counted, contact date updated
+- in "Contacted", 24h+ later         -> "Follow-up sent", one follow-up counted
+- in "Follow-up sent", 24h+ later    -> one more follow-up counted, contact date updated
 Received (from a contact):
-- waiting (To contact / Contacted / Follow-up due) -> "Replied"
+- waiting (To contact / Contacted / Follow-up sent) -> "Replied"
 - automatic replies (out of office) -> recorded, nobody moves
 Both:
 - any other stage (Replied, Accepted, ...) -> nothing moves; the email is just recorded
@@ -238,27 +238,24 @@ def apply_sent(session: Session, enrollment: Enrollment, stage: Stage, subject: 
     Returns (outcome, action): outcome is "moved", "follow_up", "answered" or "recorded"; action is plain words.
     """
     outcome = "recorded"
-    if stage.system_role in ("new", "follow_up"):
-        if stage.system_role == "follow_up" and enrollment.last_contacted_at and at <= enrollment.last_contacted_at:
-            action = "older than the last contact — recorded only"
-        else:
-            target = pipeline.role_stage(session, enrollment.campaign_id, "contacted")
+    if stage.system_role == "new":
+        target = pipeline.role_stage(session, enrollment.campaign_id, "contacted")
+        pipeline.move_enrollments(session, [enrollment], target.id, source="sync", now=at, commit=False)
+        outcome, action = "moved", "moved to Contacted"
+    elif stage.system_role in pipeline.WAITING_ROLES:
+        last, target = enrollment.last_contacted_at, pipeline.role_stage(session, enrollment.campaign_id, "follow_up")
+        if last is None:
+            enrollment.last_contacted_at, action = at, "contact date recorded"
+        elif at - last < FOLLOW_UP_GAP:
+            action = "recorded (same day as the last email, or older)"
+        elif target is not None and stage.id != target.id:
             pipeline.move_enrollments(session, [enrollment], target.id, source="sync", now=at, commit=False)
-            if stage.system_role == "new":
-                outcome, action = "moved", "moved to Contacted"
-            else:
-                outcome, action = "follow_up", "follow-up sent — moved back to Contacted"
-    elif stage.system_role == "contacted":
-        last = enrollment.last_contacted_at
-        if last is None or at - last >= FOLLOW_UP_GAP:
-            if last is not None:
-                enrollment.follow_up_count += 1
-                outcome = "follow_up"
-            enrollment.last_contacted_at = at
-            session.add(enrollment)
-            action = "follow-up counted" if last is not None else "contact date recorded"
+            outcome, action = "follow_up", f"moved to {target.name}"
         else:
-            action = "recorded (same day as the last email)"
+            enrollment.follow_up_count += 1
+            enrollment.last_contacted_at = at
+            outcome, action = "follow_up", "one more follow-up counted"
+        session.add(enrollment)
     elif stage.system_role in ("replied", "your_turn") and _newer_email(session, enrollment, "in", at):
         action = "older than their last reply — recorded only"
     elif stage.system_role in ("replied", "your_turn"):

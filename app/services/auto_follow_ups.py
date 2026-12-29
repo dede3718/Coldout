@@ -2,7 +2,7 @@
 next follow-up by itself.
 
 - Only the campaign's own follow-up text goes out, with the contact's details filled in. If Claude would have to
-  write a part of it, or there is no text for this follow-up yet, the contact simply waits in "Follow-up due".
+  write a part of it, or there is no text for this follow-up yet, the contact simply stays marked as due.
 - Never to someone who wrote back, in any way Coldout knows of, and never after you discarded or took back one.
 - It then takes the same road as every other email (sending.py): a minute to undo, a fresh look in the mailbox
   right before, one every few seconds, never twice.
@@ -33,15 +33,11 @@ class _NoClaude:
 def due(session: Session, campaign: Campaign, now: datetime | None = None) -> list[Enrollment]:
     """Who would get a follow-up now if it is (or were) switched on."""
     now = now or utcnow()
-    if campaign.archived_at is not None:
-        return []
     rows = session.exec(
-        select(Enrollment, Contact).join(Contact, Contact.id == Enrollment.contact_id)
+        select(Enrollment, Contact, Stage).join(Contact, Contact.id == Enrollment.contact_id)
         .join(Stage, Stage.id == Enrollment.stage_id)
-        .where(Enrollment.campaign_id == campaign.id, Stage.system_role.in_(("contacted", "follow_up")),
-               Enrollment.archived_at.is_(None), Contact.archived_at.is_(None)).order_by(Enrollment.id)).all()
-    return [e for e, contact in rows if contact.email and e.last_contacted_at is not None
-            and e.follow_up_count < campaign.max_follow_ups and pipeline.is_overdue(e, campaign, now)
+        .where(Enrollment.campaign_id == campaign.id, Stage.system_role.in_(pipeline.WAITING_ROLES), Contact.archived_at.is_(None)).order_by(Enrollment.id)).all()
+    return [e for e, contact, stage in rows if contact.email and pipeline.follow_up_due(e, stage, campaign, now)
             and _untouched(session, e)]
 
 
@@ -67,7 +63,6 @@ def run(session: Session, now: datetime | None = None) -> int:
         return 0
     count = 0
     for campaign in session.exec(select(Campaign).where(Campaign.auto_follow_up, Campaign.archived_at.is_(None))).all():
-        pipeline.apply_follow_up_rule(session, campaign, now)
         for enrollment in due(session, campaign, now):
             try:
                 message = drafting.generate_draft(session, enrollment, _NoClaude())

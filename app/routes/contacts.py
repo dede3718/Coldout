@@ -44,8 +44,7 @@ def _contact(session: Session, contact_id: int) -> Contact:
 # ---- Campaign page: stage tabs + contact list ---------------------------------------------
 
 def _list_ctx(session: Session, campaign: Campaign, q: str, stage: str, sort: str) -> dict:
-    """Everything the campaign page, its list and its stage tabs need (also runs the follow-up rule)."""
-    pipeline.apply_follow_up_rule(session, campaign)
+    """Everything the campaign page, its list and its stage tabs need."""
     calendar_sync.apply_meetings_done(session)  # meetings that ended since the last sync
     stages = camp_svc.get_stages(session, campaign.id)
     stage_id = int(stage) if stage.isdigit() and any(s.id == int(stage) for s in stages) else None
@@ -57,17 +56,19 @@ def _list_ctx(session: Session, campaign: Campaign, q: str, stage: str, sort: st
     role = stage_now.system_role if stage_now else None
     drafted = {m.enrollment_id for m in draft_jobs.drafts_to_review(session, campaign.id)}
     shown = {r.enrollment.id for r in rows}
+    status = {r.enrollment.id: pipeline.card_status(r.enrollment, r.stage, campaign) for r in rows}
     return {
         "stage": stage_now,
         "replies": [i for i in inbox.decisions(session, campaign.id) if i.enrollment.id in shown]
                    if role == "replied" else None,
         "referral_items": inbox.referral_items(session, campaign.id),
         "questions": inbox.mail_questions(session, campaign.id),
-        "to_draft": _to_draft(session, rows, drafted) if role in ("new", "follow_up") else [],
+        "to_draft": _to_draft(session, [r for r in rows if role == "new" or status[r.enrollment.id]["follow_up_due"]], drafted)
+                    if role in ("new", *pipeline.WAITING_ROLES) else [],
         "campaign": campaign, "stages": stages, "rows": rows, "q": q, "stage_id": stage_id,
         "sort": sort, "sorts": svc.SORTS, "counts": counts, "total": total,
         "tab_total": counts.get(stage_id, 0) if stage_id else total,
-        "status": {r.enrollment.id: pipeline.card_status(r.enrollment, r.stage, campaign) for r in rows},
+        "status": status,
         "pipeline": pipeline.pipeline_status(session, campaign),
         "drafted": drafted,
         "next_meetings": calendar_sync.next_meetings(session, campaign.id),
@@ -85,7 +86,7 @@ def _to_draft(session: Session, rows: list, drafted: set[int]) -> list[int]:
 
 
 def _is_waiting_stage(stages, stage_id) -> bool:
-    """In Contacted / Follow-up due, show who has waited longest first."""
+    """In Contacted / Follow-up sent, show who has waited longest first."""
     return any(s.id == stage_id and s.system_role in ("contacted", "follow_up", "their_turn") for s in stages)
 
 

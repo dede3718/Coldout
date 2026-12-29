@@ -188,8 +188,8 @@ def test_sent_draft_becomes_the_sent_message_and_feeds_the_follow_up(client, ses
     assert len(messages) == 1 and messages[0].status == "sent" and messages[0].body == "Dear Ana, my text."
     session.refresh(enrollment)
     assert pipeline.role_stage(session, campaign.id, "contacted").id == enrollment.stage_id
-    # After the follow-up rule fires, the panel offers a follow-up that quotes the first email.
-    assert pipeline.apply_follow_up_rule(session, campaign, now=utcnow() + timedelta(days=8)) == 1
+    # Once it is due, the panel offers a follow-up that quotes the first email.
+    assert pipeline.pipeline_status(session, campaign, utcnow() + timedelta(days=8)).follow_ups_due == 1
     html = client.get(f"/enrollments/{enrollment.id}/panel").text
     assert "Email history" in html and "Coffee interview" in html
     r = client.post(f"/enrollments/{enrollment.id}/draft")
