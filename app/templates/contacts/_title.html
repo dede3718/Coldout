@@ -1,1 +1,2 @@
-<h1 id="stage-title" {% if oob %}hx-swap-oob="true"{% endif %}>{{ stage.name if stage else "All contacts" }}</h1>
+{% from "_macros.html" import heat %}
+<h1 id="stage-title" {% if stage %}class="{{ heat(stage) }}"{% endif %} {% if oob %}hx-swap-oob="true"{% endif %}>{{ stage.name if stage else "All contacts" }}</h1>

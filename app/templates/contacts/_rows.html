@@ -1,4 +1,4 @@
-{% from "_macros.html" import icon %}
+{% from "_macros.html" import icon, heat, face %}
 {# The people of the chosen stage. In "Replied" they come with what they wrote and where they could go next. #}
 {% include "contacts/_waiting.html" %}
 {% if replies is not none and rows %}
@@ -20,12 +20,13 @@
       data-ctx-enrollment="{{ r.enrollment.id }}" data-ctx-contact="{{ r.contact.id }}"
       data-ctx-name="{{ r.name }}" data-ctx-campaign="{{ campaign.name }}">
     <td class="select-cell"><input type="checkbox" data-select-id="{{ r.enrollment.id }}" aria-label="Select {{ r.name }}"></td>
-    <td><span class="cell-main">{{ r.name }}{% if r.enrollment.id in drafted %} <span class="tag" title="Draft ready for review">Draft</span>{% endif %}</span>
+    <td><div class="who">{{ face(r.name, r.stage) }}<div><span class="cell-main">{{ r.name }}{% if r.enrollment.id in drafted %} <span class="tag" title="Draft ready for review">Draft</span>{% endif %}</span>
       {%- if r.contact.id in referred_by %}<span class="cell-sub">Referred by {{ referred_by[r.contact.id] }}</span>
-      {%- elif not r.contact.email %}<span class="cell-sub">No email</span>{% endif %}</td>
+      {%- elif not r.contact.email %}<span class="cell-sub">No email</span>
+      {%- elif said.get(r.enrollment.id) %}<span class="cell-sub">{{ said[r.enrollment.id] }}</span>{% endif %}</div></div></td>
     <td class="col-company"><span class="cut">{{ r.company.name if r.company else "" }}</span></td>
     <td class="col-optional muted"><span class="cut">{{ r.contact.role or "" }}</span></td>
-    {% if not stage %}<td class="col-stage"><span class="cut">{{ r.stage.name }}</span></td>{% endif %}
+    {% if not stage %}<td class="col-stage"><span class="stage-chip {{ heat(r.stage) }}">{{ r.stage.name }}</span></td>{% endif %}
     <td class="col-last muted">
       {% if next_meetings.get(r.enrollment.id) %}
         <span class="meeting-chip" title="Meeting in your calendar">{{ next_meetings[r.enrollment.id] | localtime('%a %d %b, %H:%M') }}</span>
@@ -43,6 +44,7 @@
 </table>
 {% else %}
 <div class="empty-state">
+  {{ icon("snow", 44) }}
   {% if q %}<p>No contacts match “{{ q }}”.</p>
   {% elif replies is not none %}<h2>No replies to sort</h2><p>Replies that Jev can't sort on its own appear here.</p>
   {% else %}<p>No contacts in this stage. Drag a contact onto a stage to move it.</p>{% endif %}

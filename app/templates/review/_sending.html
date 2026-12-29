@@ -8,9 +8,11 @@
     {% if outgoing.seconds %}
     <span>Sending <strong>{{ emails(outgoing.scheduled) }}</strong> from {{ sender }} in {{ outgoing.seconds }} s</span>
     {{ post("send/stop", "Undo", "btn-primary") }}
+    <i class="fuse" style="--left: {{ [outgoing.seconds / 60, 1] | min }}"></i>
     {% else %}
     <span><strong>{{ outgoing.sent }} of {{ outgoing.total }}</strong> sent from {{ sender }}. You can keep working.</span>
     {{ post("send/stop", "Stop") }}
+    <i class="fuse is-sent" style="--left: {{ outgoing.sent / (outgoing.total or 1) }}"></i>
     {% endif %}
   </div>
   {% elif outgoing.approved %}

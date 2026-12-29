@@ -1,13 +1,14 @@
-{% from "_macros.html" import icon, marked_box %}
+{% from "_macros.html" import icon, marked_box, face %}
 {# One draft at a time. Every action replaces this card with the next one. #}
 <div id="review-card" class="review-card" hx-disinherit="*"
      hx-get="/campaigns/{{ campaign.id }}/review/card{% if draft %}?after={{ draft.id - 1 }}{% endif %}" hx-swap="outerHTML"
      hx-trigger="{{ 'every 3s' if not draft and job and job.running else 'reviewChanged from:body' }}">
   {% if draft %}
   <header class="page-head">
-    <div>
-      <h1>{{ name }}</h1>
-      <p class="muted">{{ contact.role or "" }}{% if contact.role and company %}, {% endif %}{{ company.name if company else "" }}</p>
+    <div class="who">
+      {{ face(name, stage, big=True) }}
+      <div><h1>{{ name }}</h1>
+      <p class="muted">{{ contact.role or "" }}{% if contact.role and company %}, {% endif %}{{ company.name if company else "" }}</p></div>
     </div>
     <div class="actions">
       <span class="muted">Draft {{ position }} of {{ remaining }}{% if job and job.running %}, Claude is writing more{% endif %}</span>

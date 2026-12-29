@@ -1,11 +1,12 @@
+{% from "_macros.html" import face %}
 <div class="replies">
   {% for item in replies %}
   <article class="reply" data-drag-id="{{ item.enrollment.id }}" data-stage-id="{{ item.enrollment.stage_id }}"
            data-ctx-enrollment="{{ item.enrollment.id }}" data-ctx-contact="{{ item.contact.id }}"
            data-ctx-name="{{ item.name }}" data-ctx-campaign="{{ campaign.name }}">
-    <p><button type="button" class="link-btn" hx-get="/enrollments/{{ item.enrollment.id }}/panel" hx-target="#drawer-body"
+    <div class="who">{{ face(item.name, stage) }}<p><button type="button" class="link-btn" hx-get="/enrollments/{{ item.enrollment.id }}/panel" hx-target="#drawer-body"
                hx-swap="innerHTML">{{ item.name }}</button>
-      <span class="muted">{% if item.contact.role %}{{ item.contact.role }}, {% endif %}{% if item.reply %}replied {{ item.reply.sent_at | timeago }}{% else %}moved here manually{% endif %}</span></p>
+      <span class="muted">{% if item.contact.role %}{{ item.contact.role }}, {% endif %}{% if item.reply %}replied {{ item.reply.sent_at | timeago }}{% else %}moved here manually{% endif %}</span></p></div>
     {% if item.reply and item.reply.body %}
     <p class="said">{{ item.reply.body }}</p>
     {% elif item.reply %}

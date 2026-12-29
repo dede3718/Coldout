@@ -70,10 +70,20 @@ def _list_ctx(session: Session, campaign: Campaign, q: str, stage: str, sort: st
         "tab_total": counts.get(stage_id, 0) if stage_id else total,
         "status": status,
         "pipeline": pipeline.pipeline_status(session, campaign),
-        "drafted": drafted,
+        "drafted": drafted, "said": _last_said(session, shown),
         "next_meetings": calendar_sync.next_meetings(session, campaign.id),
         "referred_by": referrals.referred_by(session, campaign.id),
     }
+
+
+def _last_said(session: Session, enrollment_ids: set[int]) -> dict[int, str]:
+    """What each person wrote, where the last word is theirs: {enrollment id: their email, shortened}."""
+    last = {}
+    for m in session.exec(select(Message).where(
+            Message.enrollment_id.in_(enrollment_ids), Message.status.in_(("sent", "received")),
+            Message.archived_at.is_(None)).order_by(Message.sent_at, Message.id)):
+        last[m.enrollment_id] = m
+    return {id: " ".join(m.body.split())[:160] for id, m in last.items() if m.direction == "in" and m.body}
 
 
 def _to_draft(session: Session, rows: list, drafted: set[int]) -> list[int]:

@@ -272,10 +272,25 @@
   });
   // ---- Stage tabs: switch stage without reloading the page -----------------------------
   const filters = () => document.getElementById("table-filters");
+  function slideTab(stageId) {
+    const nav = document.getElementById("stage-tabs");
+    const from = nav?.querySelector("[aria-current]");
+    const to = [...(nav?.querySelectorAll("[data-stage-tab]") ?? [])].find((el) => el.dataset.stageId === String(stageId));
+    if (!from || !to || from === to || innerWidth <= 760 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    nav.querySelector(".tab-slide")?.remove();
+    const tab = Object.assign(document.createElement("i"), { className: "tab-slide" });
+    tab.style.height = `${to.offsetHeight}px`;
+    nav.append(tab);
+    nav.classList.add("is-sliding");
+    const at = (el) => ({ transform: `translateY(${el.offsetTop}px)` });
+    tab.animate([at(from), at(to)], { duration: 160, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "forwards" }).finished
+      .then(() => { if (tab.isConnected) { tab.remove(); nav.classList.remove("is-sliding"); } });
+  }
   function showStage(stageId) {
     const form = filters();
     if (!form) return false;
     form.elements.stage.value = stageId;
+    slideTab(stageId);
     document.querySelectorAll("[data-stage-tab]").forEach((t) => {
       const on = t.dataset.stageId === String(stageId);
       on ? t.setAttribute("aria-current", "page") : t.removeAttribute("aria-current");
@@ -305,6 +320,19 @@
     if (listScroll !== null && Math.abs(scrollY - listScroll) > 1) scrollTo(0, listScroll);
   };
   document.body.addEventListener("htmx:afterSwap", restoreListScroll);
+
+  // A stage that just gained someone answers with a small bump of its number.
+  let stepCounts = null;
+  const readSteps = () => new Map([...document.querySelectorAll(".stage-tab")].map((t) => [t.dataset.stageId, +t.querySelector(".step").textContent || 0]));
+  document.body.addEventListener("htmx:beforeSwap", (e) => { if (e.detail.target.id === "stage-tabs") stepCounts = readSteps(); });
+  document.body.addEventListener("htmx:afterSettle", () => {
+    if (!stepCounts) return;
+    const before = stepCounts;
+    stepCounts = null;
+    readSteps().forEach((n, id) => {
+      if (n > (before.get(id) ?? n)) document.querySelector(`.stage-tab[data-stage-id="${id}"] .step`).classList.add("is-new");
+    });
+  });
   document.body.addEventListener("htmx:afterSettle", (e) => {
     restoreListScroll();
     if (e.detail.target.id === "rows") listScroll = null;
