@@ -13,7 +13,7 @@ from app.services import email_texts
 ROLE_LABELS = {
     "new": "New contacts land here",
     "contacted": "Set when your first email to them is sent",
-    "follow_up": "Contacts move here when a follow-up is due",
+    "follow_up": "Set when a follow-up to them is sent",
     "replied": "A new reply you still need to look at",
     "your_turn": "They asked something: your turn to answer",
     "their_turn": "Set when you answer someone who replied: their turn",
@@ -29,7 +29,7 @@ TEMPLATES = {
     "interview": ("Interview", "Research interviews: from first email to interview done.", [
         ("To contact", "open", "slate", "new"),
         ("Contacted", "open", "blue", "contacted"),
-        ("Follow-up due", "open", "amber", "follow_up"),
+        ("Follow-up sent", "open", "amber", "follow_up"),
         ("Replied", "open", "violet", "replied"),
         ("Needs reply", "open", "pink", "your_turn"),
         ("Awaiting reply", "open", "slate", "their_turn"),
@@ -41,7 +41,7 @@ TEMPLATES = {
     "sales": ("Sales", "Prospects: from first email to a call, a proposal and a deal.", [
         ("To contact", "open", "slate", "new"),
         ("Contacted", "open", "blue", "contacted"),
-        ("Follow-up due", "open", "amber", "follow_up"),
+        ("Follow-up sent", "open", "amber", "follow_up"),
         ("Replied", "open", "violet", "replied"),
         ("Needs reply", "open", "pink", "your_turn"),
         ("Awaiting reply", "open", "slate", "their_turn"),
@@ -55,7 +55,7 @@ TEMPLATES = {
     "custom": ("Custom", "The basics only: add your own stages afterwards.", [
         ("To contact", "open", "slate", "new"),
         ("Contacted", "open", "blue", "contacted"),
-        ("Follow-up due", "open", "amber", "follow_up"),
+        ("Follow-up sent", "open", "amber", "follow_up"),
         ("Replied", "open", "violet", "replied"),
         ("Won", "won", "green", "won"),
         ("Lost", "lost", "red", "lost"),
@@ -65,7 +65,7 @@ DEFAULT_TEMPLATE = "interview"
 DEFAULT_STAGES = TEMPLATES[DEFAULT_TEMPLATE][2]
 # Generic name and kind used when a missing built-in stage is added later from the stage editor.
 ROLE_DEFAULTS = {
-    "new": ("To contact", "open"), "contacted": ("Contacted", "open"), "follow_up": ("Follow-up due", "open"),
+    "new": ("To contact", "open"), "contacted": ("Contacted", "open"), "follow_up": ("Follow-up sent", "open"),
     "replied": ("Replied", "open"), "your_turn": ("Needs reply", "open"),
     "their_turn": ("Awaiting reply", "open"), "agreed": ("Scheduling", "open"),
     "meeting": ("Meeting scheduled", "open"), "meeting_done": ("Meeting done", "open"),
@@ -418,7 +418,7 @@ def delete_template(session: Session, template_id: int) -> None:
 # ---- What the pages show about a campaign's stages --------------------------------------------------------
 
 # Stages where the next move is yours: their count stands out.
-YOUR_MOVE = {"follow_up", "replied", "your_turn", "agreed"}
+YOUR_MOVE = {"replied", "your_turn", "agreed"}
 
 
 def rail(session: Session, campaign_id: int) -> dict:

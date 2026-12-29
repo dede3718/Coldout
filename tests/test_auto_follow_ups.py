@@ -51,6 +51,7 @@ def test_silent_contacts_get_the_campaigns_follow_up_once(session, campaign, sil
     mail_sync.sync_emails(session, [SentEmail("<ana2>", now, "Re: Hello", ["ana@coop.example"])])
     session.expire_all()
     assert silent[0].follow_up_count == 1
+    assert silent[0].stage_id == pipeline.role_stage(session, campaign.id, "follow_up").id
     later = now + timedelta(days=30)
     checked(later)
     assert auto_follow_ups.run(session, later) == 0, "one follow-up is this campaign's maximum"
@@ -111,12 +112,11 @@ def test_switching_off_stops_what_is_scheduled(session, campaign, silent):
 
 @pytest.mark.parametrize("texts", [[], ["Hi [first name], [one sentence on their work]"]])
 def test_never_sends_words_nobody_has_seen(session, campaign, silent, texts):
-    """No follow-up text, or a part Claude has to write: it waits in "Follow-up due"."""
+    """No follow-up text, or a part Claude has to write: it stays marked as due."""
     email_texts.store(campaign, "Hello", "Dear [first name]", texts)
     session.commit()
     assert auto_follow_ups.run(session) == 0 and statuses(session) == []
-    session.expire_all()
-    assert silent[0].stage_id == pipeline.role_stage(session, campaign.id, "follow_up").id
+    assert pipeline.pipeline_status(session, campaign).follow_ups_due == 2
 
 
 def test_any_email_from_them_counts_even_about_another_campaign(session, campaign, silent):

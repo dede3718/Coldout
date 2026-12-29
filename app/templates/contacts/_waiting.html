@@ -10,15 +10,17 @@
 </div>
 {% endfor %}
 {% include "sync/_questions.html" %}
-{% if pipeline.follow_ups_due and stage_id != pipeline.follow_up_stage.id and not stage %}
-<p class="nudge"><strong>{{ pipeline.follow_ups_due }} follow-up{{ "s" if pipeline.follow_ups_due != 1 }} due</strong>, no reply after {{ campaign.follow_up_days }} day{{ "s" if campaign.follow_up_days != 1 }}.
-  <a href="/campaigns/{{ campaign.id }}?stage={{ pipeline.follow_up_stage.id }}" data-stage-tab-link="{{ pipeline.follow_up_stage.id }}">View</a></p>
+{% if pipeline.follow_ups_due and (not stage or stage_id in pipeline.due_stages) %}
+{% set due = pipeline.due_stages[stage_id] if stage else pipeline.follow_ups_due %}
+<p class="nudge"><strong>{{ due }} follow-up{{ "s" if due != 1 }} due</strong>, no reply after {{ campaign.follow_up_days }} day{{ "s" if campaign.follow_up_days != 1 }}.
+  {%- if not stage %}{% for st in stages if st.id in pipeline.due_stages %}{{ "," if not loop.first }}
+  <a href="/campaigns/{{ campaign.id }}?stage={{ st.id }}" data-stage-tab-link="{{ st.id }}">{{ pipeline.due_stages[st.id] }} in {{ st.name }}</a>{% endfor %}{% endif %}</p>
 {% endif %}
 {% if pipeline.quiet and (not stage or stage_id == pipeline.quiet_stage.id) %}
 <p class="nudge"><strong>{{ pipeline.quiet }} conversation{{ "s" if pipeline.quiet != 1 }} waiting</strong>, no reply for {{ campaign.follow_up_days }}+ day{{ "s" if campaign.follow_up_days != 1 }} since your last email.
   {% if not stage %}<a href="/campaigns/{{ campaign.id }}?stage={{ pipeline.quiet_stage.id }}" data-stage-tab-link="{{ pipeline.quiet_stage.id }}">View</a>{% endif %}</p>
 {% endif %}
-{% if pipeline.exhausted and stage and stage.system_role == "contacted" %}
+{% if pipeline.exhausted and stage and stage.system_role in ("contacted", "follow_up") %}
 <p class="nudge"><strong>{{ pipeline.exhausted }} {{ "contact has" if pipeline.exhausted == 1 else "contacts have" }} not replied after
   {{ campaign.max_follow_ups }} follow-up{{ "s" if campaign.max_follow_ups != 1 }}.</strong></p>
 {% endif %}
