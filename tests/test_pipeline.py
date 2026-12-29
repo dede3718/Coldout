@@ -211,7 +211,7 @@ def test_stage_tabs_show_counts_and_filter_the_list(client, session, campaign):
     page = client.get(f"/campaigns/{campaign.id}").text
     # All tab active, with total; each stage tab is a drop target with its count
     assert re.search(r'<a [^>]*data-stage-id=""[^>]*aria-current="page"[^>]*>', page)
-    assert re.search(rf'data-stage-id="{contacted.id}"[^>]*>\s*<span class="go-text" data-text="Contacted">Contacted</span>\s*<span class="go-count[^"]*">2</span>', page)
+    assert re.search(rf'data-stage-id="{contacted.id}"[^>]*>\s*<span class="step has-some">2</span>', page)
     tab = client.get(f"/campaigns/{campaign.id}", params={"stage": contacted.id}).text
     assert "Older" in tab and "Newer" in tab and "Pending" not in tab
     # In Contacted, whoever has waited longest comes first
@@ -265,6 +265,6 @@ def test_table_has_selection_and_bulk_bar(client, session, campaign):
     page = client.get(f"/campaigns/{campaign.id}").text
     assert f'data-select-id="{e.id}"' in page and 'id="bulk-bar"' in page and "data-select-all" in page
     contacted = stage(session, campaign, "contacted")
-    assert f'<option value="{contacted.id}" selected>Contacted</option>' in page  # most common bulk target
+    assert f'<button type="submit" name="stage_id" value="{contacted.id}">Contacted</button>' in page  # most common bulk target
     # clicking the checkbox cell must not open the panel
     assert re.search(r"click\[!event\.target\.closest\('\.select-cell'\)\]", page)

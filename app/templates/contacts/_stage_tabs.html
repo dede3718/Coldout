@@ -1,6 +1,6 @@
 {# The stages in the rail: click one to see its people, drop people on one to move them there. Refreshes its
    counts after every change. hx-disinherit: the links must not inherit the outerHTML swap. #}
-<nav class="index stages" id="stage-tabs" aria-label="Stages" data-glide
+<nav class="index stages" id="stage-tabs" aria-label="Stages"
      hx-get="/campaigns/{{ campaign.id }}/stage-tabs{{ '' if here else '?here=0' }}" hx-include="#table-filters"
      hx-trigger="contactsChanged from:body" hx-swap="outerHTML" hx-disinherit="*">
   <a href="/campaigns/{{ campaign.id }}" class="go" data-stage-tab data-stage-id=""

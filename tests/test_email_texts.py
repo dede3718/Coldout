@@ -4,7 +4,7 @@ import json
 import pytest
 from sqlmodel import select
 
-from app.models import AiCall, Message
+from app.models import AiCall, Campaign, Message
 from app.services import campaigns as svc
 from app.services import drafting, email_texts, pipeline
 from app.services.drafting import DraftError, DraftResult
@@ -216,11 +216,11 @@ def test_why_them_moves_under_what_you_ask(client, session, campaign):
 
 def test_write_for_me_saves_the_page_and_fills_only_empty_boxes(client, session, campaign, writer):
     url = f"/campaigns/{campaign.id}/write-emails"
-    r = client.post(url, data={"about_me": "A researcher", "subject": "Mine", "first_email": EMAIL, "max_follow_ups": "2"})
+    r = client.post(url, data={"the_ask": "A report", "subject": "Mine", "first_email": EMAIL, "max_follow_ups": "2"})
     assert "Written. Read" in r.text
     session.refresh(campaign)
     texts = email_texts.read(campaign)
-    assert campaign.about_me == "A researcher" and texts.first == EMAIL and len(texts.follow_ups) == 2
+    assert campaign.the_ask == "A report" and texts.first == EMAIL and len(texts.follow_ups) == 2
     assert "Draft number 1" in writer.calls[1]["system"][1]["text"]  # the second knows what the first one said
     assert session.exec(select(Message)).all() == []
 
@@ -228,10 +228,62 @@ def test_write_for_me_saves_the_page_and_fills_only_empty_boxes(client, session,
 def test_write_for_me_needs_a_brief(client, session, writer):
     empty = svc.create_campaign(session, {"name": "Empty"})
     r = client.post(f"/campaigns/{empty.id}/write-emails", data={})
-    assert "First say who you are" in r.text and writer.calls == []
+    assert "nothing to go on" in r.text and writer.calls == []
 
 
 def test_new_campaign_page_asks_only_for_the_brief(client):
     html = client.get("/campaigns/new").text
-    assert 'name="about_me"' in html and 'name="the_ask"' in html
-    assert 'name="first_email"' not in html and 'name="model"' not in html
+    for name in ("name", "the_ask", "subject", "first_email"):
+        assert f'name="{name}"' in html
+    for gone in ("about_me", "language", "model"):
+        assert f'name="{gone}"' not in html
+
+
+def test_pasting_your_own_email_when_creating(client, session, writer):
+    r = client.post("/campaigns", data={"name": "Mine", "subject": "Entretien", "first_email": "Bonjour [first name],\n\nUn appel ?"})
+    assert "/settings" not in str(r.url) and writer.calls == []
+    campaign = session.exec(select(Campaign).where(Campaign.name == "Mine")).one()
+    _, e = add(session, campaign)
+    assert drafting.generate_draft(session, e, writer).body == "Bonjour Ana,\n\nUn appel ?" and writer.calls == []
+    assert '"language"' not in drafting.campaign_system(campaign)[1]["text"]  # the email shows it
+
+
+def test_an_email_written_to_one_person_is_noticed_and_fixed_on_request(client, session, writer):
+    r = client.post("/campaigns", data={"name": "Mine", "subject": "Hello", "first_email": "Dear Mr Huber,\n\nA call?"})
+    assert str(r.url).endswith("/settings") and "has no [brackets]" in r.text and writer.calls == []
+    campaign = session.exec(select(Campaign).where(Campaign.name == "Mine")).one()
+    url = f"/campaigns/{campaign.id}/add-brackets"
+    r = client.post(url, data={})  # the stand-in's answer has no brackets: your text stays
+    session.refresh(campaign)
+    assert "nothing personal" in r.text and email_texts.read(campaign).first == "Dear Mr Huber,\n\nA call?"
+    writer.write = lambda model, system, user: DraftResult("Hello", "Dear Mr [last name],\n\nA call?", model, 900, 200)
+    assert "in [brackets] now" in client.post(url, data={}).text
+    session.refresh(campaign)
+    assert email_texts.read(campaign).first == "Dear Mr [last name],\n\nA call?"
+
+
+def test_nothing_to_go_on_is_said_instead_of_inventing_an_email(session, writer):
+    empty = svc.create_campaign(session, {"name": "Empty"})
+    _, e = add(session, empty)
+    with pytest.raises(DraftError, match="nothing to go on"):
+        drafting.generate_draft(session, e, writer)
+    assert writer.calls == []
+
+
+def test_older_campaigns_keep_a_language_chosen_by_hand_until_they_have_an_email(session, campaign):
+    campaign.language = "French"
+    assert '"language": "French"' in drafting.campaign_system(campaign)[1]["text"]
+    store(session, campaign)
+    assert '"language"' not in drafting.campaign_system(campaign)[1]["text"]
+
+
+def test_new_campaign_asks_for_a_description_only_when_claude_writes(client):
+    import re
+
+    def closed(html, part):
+        return "hidden disabled" in re.search(rf'<fieldset[^>]*id="{part}"[^>]*>', html)[0]
+    html = client.get("/campaigns/new").text
+    assert closed(html, "email-claude") and not closed(html, "email-mine")
+    # A mistake elsewhere keeps the choice that was made.
+    html = client.post("/campaigns", data={"name": "", "the_ask": "Interviews"}).text
+    assert closed(html, "email-mine") and not closed(html, "email-claude")

@@ -1,27 +1,37 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, field_error, marked_box %}
 {% block title %}{{ campaign.name if campaign else "New campaign" }}{% endblock %}
-{% macro brief(rows) %}
+{% macro name() %}
       <div class="field">
         <label for="name">Campaign name</label>
-        <input id="name" name="name" value="{{ form.name }}" maxlength="120" required placeholder="Coffee roasters, spring"
+        <input id="name" name="name" value="{{ form.name }}" maxlength="120" required autocomplete="off" placeholder="Coffee roasters, spring"
                {% if form.errors.name %}aria-invalid="true" aria-describedby="name-error"{% endif %} {% if not campaign %}autofocus{% endif %}>
         {{ field_error(form, 'name') }}
       </div>
+{% endmacro %}
+{% macro description(label, rows, hint) %}
       <div class="field">
-        <label for="about_me">Who you are</label>
-        <textarea id="about_me" name="about_me" rows="{{ rows[0] }}"
-                  placeholder="Researcher, writing a report on the coffee value chain">{{ form.about_me }}</textarea>
+        <label for="the_ask">{{ label }}{% if campaign %} <span class="muted">(optional)</span>{% endif %}</label>
+        <textarea id="the_ask" name="the_ask" rows="{{ rows }}" autocomplete="off"
+                  placeholder="Interviews for a report on the coffee value chain: 30 minutes on video, and they get the final report.">{{ form.the_ask }}</textarea>
+        <p class="hint">{{ hint }}</p>
+      </div>
+{% endmacro %}
+{% macro first_email(rows) %}
+      <div class="field">
+        <label for="subject">Subject</label>
+        <input id="subject" name="subject" value="{{ form.subject }}" maxlength="300" autocomplete="off" {% if form.errors.subject %}aria-invalid="true" aria-describedby="subject-error"{% endif %}>
+        {% if campaign and form.first_email and not form.subject %}<p class="hint">While this is empty, Claude writes a different subject for each contact.</p>{% endif %}
+        {{ field_error(form, 'subject') }}
       </div>
       <div class="field">
-        <label for="the_ask">What you ask for, and why them</label>
-        <textarea id="the_ask" name="the_ask" rows="{{ rows[1] }}"
-                  placeholder="A 30-minute video interview about how you buy green coffee. You receive the final report.">{{ form.the_ask }}</textarea>
-      </div>
-      <div class="field">
-        <label for="language">Email language</label>
-        <input id="language" name="language" value="{{ form.language }}" list="languages">
-        <datalist id="languages"><option>English</option><option>French</option><option>German</option><option>Italian</option></datalist>
+        <label for="first_email">{{ "First email" if campaign else "Message" }}</label>
+        {{ marked_box("first_email", "first_email", form.first_email, rows, attrs='maxlength="8000" autocomplete="off" placeholder="Dear [first name],"' ~ (' aria-invalid="true"' if form.errors.first_email else '')) }}
+        <p class="hint insert-row">Insert
+          {% for label, text in [("First name", "[first name]"), ("Last name", "[last name]"), ("Company", "[company]"), ("Role", "[role]"), ("Personal sentence", "[one sentence on why their work matters here]")] -%}
+          <button type="button" class="link-btn" data-insert="{{ text }}" data-into="first_email">{{ label }}</button>
+          {%- endfor %}</p>
+        {{ field_error(form, 'first_email') }}
       </div>
 {% endmacro %}
 {% block content %}
@@ -31,7 +41,21 @@
   <form method="post" class="form" id="campaign-form" data-submit-once data-warn-unsaved{% if form.errors %} data-dirty="1"{% endif %} action="/campaigns" novalidate>
     <button type="submit" hidden></button>{# Enter in a field saves: browsers press the first button of a form #}
     {% if form.errors %}<div class="form-alert" role="alert">Please fix the highlighted fields.</div>{% endif %}
-    {{ brief((2, 4)) }}
+    {{ name() }}
+    {% set by_claude = form.the_ask and not form.first_email %}
+    <h2 id="email-title">First email</h2>
+    <div class="seg" role="radiogroup" aria-labelledby="email-title">
+      <label><input type="radio" name="email_by" value="me" data-shows="email-mine" {% if not by_claude %}checked{% endif %}>Use my own email</label>
+      <label><input type="radio" name="email_by" value="claude" data-shows="email-claude" {% if by_claude %}checked{% endif %}>Let Claude write it</label>
+    </div>
+    {# The hidden half is disabled, so what was typed there isn't sent. #}
+    <fieldset class="fieldset" id="email-mine" aria-label="Your own email" {% if by_claude %}hidden disabled{% endif %}>
+      <p class="section-note">Write it here or paste one you already sent, in any language. You can add follow-ups afterwards.</p>
+      {{ first_email(10) }}
+    </fieldset>
+    <fieldset class="fieldset" id="email-claude" aria-label="What Claude needs to know" {% if not by_claude %}hidden disabled{% endif %}>
+      {{ description("What is this campaign about?", 5, "Say who you are and what you ask for, in the language of the email. You can change what Claude writes before anything is sent.") }}
+    </fieldset>
   </form>
   <h2 id="stages-title">Stages</h2>
   {% if form.errors.template %}<p class="field-error">{{ form.errors.template }}</p>{% endif %}
@@ -59,14 +83,38 @@
   </div>
 </div>
 {% else %}
-<header class="page-head"><h1>Brief and emails</h1></header>
+<header class="page-head"><h1>Emails</h1></header>
 <form method="post" class="form" id="campaign-form" data-submit-once data-warn-unsaved{% if form.errors %} data-dirty="1"{% endif %} action="/campaigns/{{ campaign.id }}/settings" novalidate>
   <button type="submit" hidden></button>{# Enter in a field saves: browsers press the first button of a form #}
   {% if form.errors %}<div class="form-alert" role="alert">Please fix the highlighted fields.</div>{% endif %}
   <div class="brief-cols">
     <section>
-      <h2>Your brief</h2>
-      {{ brief((4, 7)) }}
+      <p class="section-note">Every contact gets these words. Only the <mark>[brackets]</mark> change: Coldout fills in names
+        and any column you imported, and Claude writes the ones that describe something personal.</p>
+      {% if not form.first_email or not form.follow_ups %}
+      <div class="notice">
+        <p>Claude can write the empty ones for you.{% if has_samples %} It uses the example emails you gave earlier for the style.{% endif %}</p>
+        <button class="btn" type="submit" formaction="/campaigns/{{ campaign.id }}/write-emails">Write the empty ones for me</button>
+      </div>
+      {% endif %}
+      {% if no_brackets %}
+      <div class="notice">
+        <p>Your first email has no [brackets], so every contact gets exactly this text, greeting included.</p>
+        <button class="btn" type="submit" formaction="/campaigns/{{ campaign.id }}/add-brackets">Add them for me</button>
+      </div>
+      {% endif %}
+      {{ first_email(14) }}
+      <div class="field">
+        <label for="follow_ups">Follow-ups</label>
+        {{ marked_box("follow_ups", "follow_ups", form.follow_ups, 10, attrs='maxlength="8000"' ~ (' aria-invalid="true"' if form.errors.follow_ups else '')) }}
+        <p class="hint">Sent as a reply to your first email. Put a line of dashes (---) between the first follow-up and the second.</p>
+        {{ field_error(form, 'follow_ups') }}
+      </div>
+    </section>
+    <section>
+      <h2>About this campaign</h2>
+      {{ name() }}
+      {{ description("Description", 6, "Claude reads it when it answers replies, writes a personal sentence or writes an email for you. Your own emails work without it.") }}
       <details class="fold" {% if form.errors.follow_up_days or form.errors.max_follow_ups or form.errors.model or form.errors.booking_link %}open{% endif %}>
         <summary>More options</summary>
         <div class="field-row">
@@ -98,35 +146,6 @@
         </div>
       </details>
     </section>
-    <section>
-      <h2>Your emails</h2>
-      <p class="section-note">Everyone gets these words. Only the <mark>[brackets]</mark> change. Coldout fills in [first name], [last name],
-        [company], [role] and any column you imported. For something personal, describe it, such as
-        [one sentence on why their work matters here], and Claude writes that part.</p>
-      {% if not form.first_email or not form.follow_ups %}
-      <div class="notice">
-        <p>Claude can write the empty ones from your brief.{% if has_samples %} It uses the example emails you gave earlier for the style.{% endif %}</p>
-        <button class="btn" type="submit" formaction="/campaigns/{{ campaign.id }}/write-emails">Write the empty ones for me</button>
-      </div>
-      {% endif %}
-      <div class="field">
-        <label for="subject">Subject</label>
-        <input id="subject" name="subject" value="{{ form.subject }}" maxlength="300" autocomplete="off" {% if form.errors.subject %}aria-invalid="true" aria-describedby="subject-error"{% endif %}>
-        {% if form.first_email and not form.subject %}<p class="hint">While this is empty, Claude writes a different subject for each person.</p>{% endif %}
-        {{ field_error(form, 'subject') }}
-      </div>
-      <div class="field">
-        <label for="first_email">First email</label>
-        {{ marked_box("first_email", "first_email", form.first_email, 14, attrs='maxlength="8000" placeholder="Dear [first name],"' ~ (' aria-invalid="true"' if form.errors.first_email else '')) }}
-        {{ field_error(form, 'first_email') }}
-      </div>
-      <div class="field">
-        <label for="follow_ups">Follow-ups</label>
-        {{ marked_box("follow_ups", "follow_ups", form.follow_ups, 10, attrs='maxlength="8000"' ~ (' aria-invalid="true"' if form.errors.follow_ups else '')) }}
-        <p class="hint">Sent as a reply to your first email. Put a line of dashes (---) between the first follow-up and the second.</p>
-        {{ field_error(form, 'follow_ups') }}
-      </div>
-    </section>
   </div>
   <div class="form-actions save-bar">
     <button class="btn btn-primary" type="submit">Save changes</button>
@@ -135,7 +154,7 @@
 <div class="narrow after-form">
   <details class="fold">
     <summary>Stages</summary>
-    <p class="section-note">Drag to reorder, click a name to rename it. Coldout moves people into the locked stages by itself, so those can't be deleted.</p>
+    <p class="section-note">Drag to reorder, click a name to rename it. Coldout moves contacts into the locked stages by itself, so those can't be deleted.</p>
     {% include "campaigns/_stages.html" %}
   </details>
   {% if not campaign.archived_at %}

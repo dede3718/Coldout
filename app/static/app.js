@@ -702,6 +702,25 @@
     places = null;
   });
 
+  // ---- A choice that shows one part of a form and leaves out the others ([data-shows]) ---------------
+  document.addEventListener("change", (e) => {
+    if (!e.target.matches("[data-shows]")) return;
+    document.getElementsByName(e.target.name).forEach((radio) => {
+      const part = document.getElementById(radio.dataset.shows);
+      part.hidden = part.disabled = !radio.checked;
+    });
+  });
+
+  // ---- Insert a [bracket] where the cursor is (campaign emails) -------------------------------------
+  document.addEventListener("click", (e) => {
+    const button = e.target.closest("[data-insert]");
+    if (!button) return;
+    const box = document.getElementById(button.dataset.into);
+    box.focus();
+    box.setRangeText(button.dataset.insert, box.selectionStart, box.selectionEnd, "end");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
   // ---- Marked words in a text box (.hl): a copy of the text sits behind it and carries the colour -----
   // data-marks: [start, end] positions of the words only for this person. Without it: every [bracket].
   function paintMarks(box) {

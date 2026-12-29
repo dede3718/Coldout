@@ -97,7 +97,14 @@ async def campaign_create(request: Request, session: SessionDep):
         form.errors = {**form.errors, **e.errors}
         return _new_form(request, session, form, template, status_code=422)
     campaign = svc.create_campaign(session, values, template)
+    if _no_brackets(campaign):  # an email written to one person: that page says so and offers to fix it
+        return redirect(f"/campaigns/{campaign.id}/settings", f"Campaign “{campaign.name}” created. Check your email first.")
     return redirect(f"/campaigns/{campaign.id}", f"Campaign “{campaign.name}” created.")
+
+
+def _no_brackets(campaign: Campaign) -> bool:
+    texts = email_texts.read(campaign)
+    return bool(texts.first) and not email_texts.has_brackets(texts.first)
 
 
 # The campaign page itself (stage tabs + contact list) lives in routes/contacts.py.
@@ -142,8 +149,6 @@ async def write_emails(campaign_id: int, request: Request, session: SessionDep):
     if (invalid := _save(request, session, campaign, form)) is not None:
         return invalid
     back = f"/campaigns/{campaign_id}/settings"
-    if not (campaign.about_me or campaign.the_ask):
-        return redirect(back, "First say who you are and what you ask for, so Claude knows what to write.", "error")
     try:
         calls = await run_in_threadpool(drafting.ensure_texts, session, campaign, request.app.state.draft_writer,
                                         True, campaign.max_follow_ups)
@@ -151,6 +156,23 @@ async def write_emails(campaign_id: int, request: Request, session: SessionDep):
         return redirect(back, str(e), "error")
     return redirect(back, "Written. Read them and change what you like."
                     if calls else "Your emails are already written. Empty a box to get a new version.")
+
+
+@router.post("/campaigns/{campaign_id}/add-brackets")
+async def add_brackets(campaign_id: int, request: Request, session: SessionDep):
+    """Save the page, then let Claude turn an email written to one person into one for every contact."""
+    campaign = _get_campaign(session, campaign_id)
+    form = _form_from_request(await request.form(), CampaignForm.from_campaign(campaign))
+    if (invalid := _save(request, session, campaign, form)) is not None:
+        return invalid
+    back = f"/campaigns/{campaign_id}/settings"
+    if not _no_brackets(campaign):
+        return redirect(back, "Settings saved.")
+    try:
+        await run_in_threadpool(drafting.add_brackets, session, campaign, request.app.state.draft_writer)
+    except drafting.DraftError as e:
+        return redirect(back, str(e), "error")
+    return redirect(back, "The personal parts are in [brackets] now. Check them.")
 
 
 @router.post("/campaigns/{campaign_id}/archive")
@@ -173,6 +195,7 @@ def _stage_ctx(session: Session, campaign: Campaign) -> dict:
     return {"stages": svc.get_stages(session, campaign.id),
             "counts": svc.stage_counts(session, campaign.id), "role_labels": svc.ROLE_LABELS,
             "stage_offers": svc.stages_to_add(session, campaign.id),
+            "no_brackets": _no_brackets(campaign),
             "has_samples": bool(email_texts.read(campaign).samples)}
 
 
