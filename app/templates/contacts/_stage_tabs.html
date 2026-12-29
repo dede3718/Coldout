@@ -1,15 +1,16 @@
 {# The stages in the rail: click one to see its people, drop people on one to move them there. Refreshes its
    counts after every change. hx-disinherit: the links must not inherit the outerHTML swap. #}
-<nav class="index stages" id="stage-tabs" aria-label="Stages" data-glide
+<nav class="index stages" id="stage-tabs" aria-label="Stages"
      hx-get="/campaigns/{{ campaign.id }}/stage-tabs{{ '' if here else '?here=0' }}" hx-include="#table-filters"
      hx-trigger="contactsChanged from:body" hx-swap="outerHTML" hx-disinherit="*">
   <a href="/campaigns/{{ campaign.id }}" class="go" data-stage-tab data-stage-id=""
      {% if here and not stage_id %}aria-current="page"{% endif %}>
     <span class="go-text" data-text="All contacts">All contacts</span><span class="go-count">{{ total }}</span></a>
+  <p class="pipe-title" id="pipeline">Pipeline</p>
   {% for st in stages %}{% set n = counts.get(st.id, 0) %}
   <a href="/campaigns/{{ campaign.id }}?stage={{ st.id }}" class="go stage-tab" data-stage-tab
      data-stage-id="{{ st.id }}" data-stage-name="{{ st.name }}" {% if here and st.id == stage_id %}aria-current="page"{% endif %}>
-    <span class="go-text" data-text="{{ st.name }}">{{ st.name }}</span>
-    {%- if n %}<span class="go-count {% if st.system_role in YOUR_MOVE %}is-yours{% endif %}">{{ n }}</span>{% endif %}</a>
+    <span class="step {% if n %}has-some{% if st.system_role in YOUR_MOVE %} is-yours{% endif %}{% endif %}">{{ n or "" }}</span>
+    <span class="go-text" data-text="{{ st.name }}">{{ st.name }}</span></a>
   {% endfor %}
 </nav>

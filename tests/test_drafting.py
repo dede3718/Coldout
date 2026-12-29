@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 from sqlmodel import select
 
-from app.models import AiCall, Campaign, Contact, Message, utcnow
+from app.models import AiCall, Campaign, Contact, Enrollment, Message, utcnow
 from app.services import drafting, mail_sync, pipeline
 from app.services import contacts as csvc
 from app.services.contacts import ContactForm
@@ -328,3 +328,25 @@ def test_a_new_campaign_never_answers_a_conversation_from_another_one(client, se
     client.post(f"/enrollments/{new.id}/draft")
     assert "OLD CONVERSATION" not in str(writer.calls)
     assert "OLD CONVERSATION" not in client.get(f"/enrollments/{new.id}/panel").text
+
+
+def test_discard_can_be_undone_one_or_all(client, session, campaign, writer):
+    from app.services import draft_jobs
+    drafts = []
+    for name in ("Ana", "Bo"):
+        _, e = add(session, campaign, name, f"{name.lower()}@coop.example")
+        drafts.append(drafting.generate_draft(session, e, writer))
+
+    def waiting():
+        session.expire_all()
+        return len(draft_jobs.drafts_to_review(session, campaign.id))
+
+    undo = events(client.post(f"/messages/{drafts[0].id}/discard"))["toast"]["action"]["url"]
+    assert waiting() == 1
+    client.post(undo)
+    assert waiting() == 2
+    all_gone = events(client.post(f"/campaigns/{campaign.id}/discard-drafts"))["toast"]
+    assert all_gone["message"] == "2 drafts discarded." and waiting() == 0
+    drafting.generate_draft(session, session.get(Enrollment, drafts[0].enrollment_id), writer)  # a newer one wins
+    assert events(client.post(all_gone["action"]["url"]))["toast"]["message"] == "1 draft restored." and waiting() == 2
+    assert "Too late" in events(client.post(all_gone["action"]["url"]))["toast"]["message"]

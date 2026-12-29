@@ -110,25 +110,34 @@
         <p class="hint">Sent as a reply to your first email. Put a line of dashes (---) between the first follow-up and the second.</p>
         {{ field_error(form, 'follow_ups') }}
       </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="follow_up_days">Follow up after (days)</label>
+          <input id="follow_up_days" name="follow_up_days" type="number" min="1" max="60" value="{{ form.follow_up_days }}" {% if form.errors.follow_up_days %}aria-invalid="true" aria-describedby="follow_up_days-error"{% endif %}>
+          {{ field_error(form, 'follow_up_days') }}
+        </div>
+        <div class="field">
+          <label for="max_follow_ups">Follow-ups at most</label>
+          <input id="max_follow_ups" name="max_follow_ups" type="number" min="0" max="5" value="{{ form.max_follow_ups }}" {% if form.errors.max_follow_ups %}aria-invalid="true" aria-describedby="max_follow_ups-error"{% endif %}>
+          {{ field_error(form, 'max_follow_ups') }}
+        </div>
+      </div>
+      <div>
+        <input type="hidden" name="auto_follow_up" value="">{# an empty checkbox isn't sent at all #}
+        <label class="check"><input type="checkbox" name="auto_follow_up" value="1" aria-describedby="auto-hint" {% if form.auto_follow_up %}checked{% endif %}> Send follow-ups automatically when there is no reply</label>
+        <div id="auto-hint">
+          <p class="hint">Contacts get your follow-up text as it is, with their details filled in. If a part needs Claude, or there is no text yet, nothing is sent and the contact stays marked as due.</p>
+          {% if not can_send %}<p class="hint">Nothing is sent until you connect an email account in <a href="/settings">Settings</a>.</p>
+          {% elif due_now and not campaign.auto_follow_up %}<p class="hint"><strong>{{ due_now }} contact{{ "s" if due_now != 1 }} would get one as soon as you save.</strong></p>{% endif %}
+        </div>
+      </div>
     </section>
     <section>
       <h2>About this campaign</h2>
       {{ name() }}
       {{ description("Description", 6, "Claude reads it when it answers replies, writes a personal sentence or writes an email for you. Your own emails work without it.") }}
-      <details class="fold" {% if form.errors.follow_up_days or form.errors.max_follow_ups or form.errors.model or form.errors.booking_link %}open{% endif %}>
+      <details class="fold" {% if form.errors.model or form.errors.booking_link %}open{% endif %}>
         <summary>More options</summary>
-        <div class="field-row">
-          <div class="field">
-            <label for="follow_up_days">Follow up after (days)</label>
-            <input id="follow_up_days" name="follow_up_days" type="number" min="1" max="60" value="{{ form.follow_up_days }}" {% if form.errors.follow_up_days %}aria-invalid="true" aria-describedby="follow_up_days-error"{% endif %}>
-            {{ field_error(form, 'follow_up_days') }}
-          </div>
-          <div class="field">
-            <label for="max_follow_ups">Follow-ups at most</label>
-            <input id="max_follow_ups" name="max_follow_ups" type="number" min="0" max="5" value="{{ form.max_follow_ups }}" {% if form.errors.max_follow_ups %}aria-invalid="true" aria-describedby="max_follow_ups-error"{% endif %}>
-            {{ field_error(form, 'max_follow_ups') }}
-          </div>
-        </div>
         <div class="field">
           <label for="booking_link">Booking link</label>
           <input id="booking_link" name="booking_link" type="url" value="{{ form.booking_link }}" maxlength="300" placeholder="https://" {% if form.errors.booking_link %}aria-invalid="true" aria-describedby="booking_link-error"{% endif %}>

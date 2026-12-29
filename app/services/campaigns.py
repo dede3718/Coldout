@@ -88,6 +88,7 @@ class CampaignForm:
     the_ask: str = ""  # shown as "About this campaign"
     follow_up_days: str = "5"
     max_follow_ups: str = "2"
+    auto_follow_up: str = ""  # "1" when switched on
     model: str = MODEL_CHOICES[0][0]
     booking_link: str = ""
     subject: str = ""
@@ -102,6 +103,7 @@ class CampaignForm:
             **{f: getattr(c, f) for f in CAMPAIGN_TEXT_FIELDS},
             follow_up_days=str(c.follow_up_days),
             max_follow_ups=str(c.max_follow_ups),
+            auto_follow_up="1" if c.auto_follow_up else "",
             subject=texts.subject, first_email=texts.first,
             follow_ups=email_texts.SEPARATOR.join(texts.follow_ups),
         )
@@ -141,6 +143,7 @@ class CampaignForm:
         if errors:
             self.errors = errors
             raise ValidationError(errors)
+        clean["auto_follow_up"] = bool(self.auto_follow_up)
         clean["about_me"] = clean["why_them"] = ""  # now part of the_ask, see from_campaign
         return clean
 
@@ -336,10 +339,10 @@ def stages_to_add(session: Session, campaign_id: int) -> list[dict]:
     present = {s.system_role for s in get_stages(session, campaign_id)}
     offers = []
     for key in ("interview", "sales"):
-        name, _description, stages = TEMPLATES[key]
+        name, description, stages = TEMPLATES[key]
         missing = [(n, c, r) for n, _k, c, r in stages if r and r not in present]
-        if missing:
-            offers.append({"key": key, "name": name, "stages": [n for n, _c, _r in missing]})
+        if len(missing) > 1:  # one odd stage out of a set (such as "Call done" for interviews) helps nobody
+            offers.append({"key": key, "name": name, "description": description, "stages": [n for n, _c, _r in missing]})
     return offers
 
 

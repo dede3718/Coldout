@@ -30,6 +30,8 @@ CASES = [
     ("english", {"out_of_office"}, False, "I am out of the office until 20 October with limited access to email."),
     ("english", {"declines"}, True, "Please remove me from your mailing list and do not contact me again."),
     ("english", {"unclear"}, False, "Received."),
+    ("english", {"question"}, False, "Is this for a university or for a company?"),
+    ("english", {"agrees"}, False, "Count me in. The second week of January is quiet for us, pick a day."),
     ("english", {"agrees", "question"}, False, "Yes, as long as it's under 15 minutes."),
     ("english", {"declines"}, False, "I'd love to, but unfortunately I can't."),
     ("english", {"agrees"}, False, "No problem at all, happy to chat. How about Friday?"),
@@ -102,16 +104,20 @@ def check_referrals(sorter):
 
 def main():
     from dotenv import load_dotenv
+    from app.services.referrals import candidate_emails, candidate_names
     load_dotenv(ROOT / ".env")
     sorter = JevSorter()
     if not sorter.available():
         sys.exit("No TYPESAFE_API_KEY in .env")
     rows, tokens = [], 0
     for language, expected, stop, text in CASES:
-        verdict = sorter.sort(text, "Re: " + EARLIER["subject"], REQUEST, EARLIER)
+        verdict = sorter.sort(text, "Re: " + EARLIER["subject"], REQUEST, EARLIER, candidate_emails(text, set()),
+                              candidate_names(text, exclude=["Élise Rochat", "Sam"]))
         tokens += verdict.input_tokens
         decision = decide(verdict, ALL_ROLES)
-        right_roles = {"lost"} if stop else {OUTCOMES[o][1] for o in expected}
+        # A referral to someone in particular ends the conversation; without a name you have to ask who.
+        named = "referral" in expected and "head of sourcing" not in text
+        right_roles = {"lost"} if stop or named else {OUTCOMES[o][1] for o in expected}
         rows.append({
             "text": text.split("\n")[0][:60], "language": language, "verdict": verdict, "decision": decision,
             "language_ok": verdict.language == language, "outcome_ok": verdict.outcome in expected,
@@ -136,8 +142,8 @@ def main():
           f"other languages {sum(r['outcome_ok'] for r in rows if r['language'] != 'english')}/{n - len(english)})")
     print(f"'stop' right:         {sum(r['stop_ok'] for r in rows)}/{n}")
     print(f"acted automatically:  {len(autos)}/{n}, of which correct {sum(bool(r['auto_ok']) for r in autos)}")
-    print(f"non-English sent to you: {sum(not r['decision'].auto for r in rows if r['language'] != 'english')}"
-          f"/{n - len(english)}")
+    french_german = [r for r in rows if r["language"] in ("french", "german")]
+    print(f"French and German acted on: {sum(r['decision'].auto for r in french_german)}/{len(french_german)}")
     sure = [r for r in rows if r["verdict"].outcome_p >= 0.8]
     unsure = [r for r in rows if r["verdict"].outcome_p < 0.8]
     print(f"outcome right when Jev >= 80% sure: {sum(r['outcome_ok'] for r in sure)}/{len(sure)}; "

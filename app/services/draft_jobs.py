@@ -2,7 +2,7 @@
 
 The first draft is written alone so the campaign brief lands in Anthropic's prompt cache; the others then
 run a few at a time and read it back at a tenth of the price. Errors that would repeat for every draft
-(rejected key, no credit) stop the run at once instead of failing 50 times.
+(rejected key, no credit) stop the run at once instead of failing 100 times.
 """
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -15,7 +15,7 @@ from app.services import drafting, pipeline
 from app.services.contacts import display_name
 from app.services.drafting import DraftError, FatalDraftError
 
-MAX_PER_RUN = 50
+MAX_PER_RUN = 100
 CONCURRENCY = 3
 
 _jobs: dict[int, "DraftJob"] = {}  # campaign id -> latest run (memory only; a restart forgets progress, not drafts)

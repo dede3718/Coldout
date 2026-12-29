@@ -68,14 +68,16 @@
 
 <form class="bulk-bar" id="bulk-bar" hidden hx-post="/campaigns/{{ campaign.id }}/bulk" hx-swap="none" aria-label="Selected contacts">
   <span class="bulk-count"><strong data-selected-count>0</strong> selected</span>
-  <button class="btn btn-primary" type="button" data-bulk-draft data-max="50">Draft emails</button>
-  <span class="bulk-move">
-    <select name="stage_id" aria-label="Stage to move the selected contacts to">
-      {% for st in stages %}<option value="{{ st.id }}" {% if st.system_role == 'contacted' %}selected{% endif %}>{{ st.name }}</option>{% endfor %}
-    </select>
-    <button class="btn" type="submit" name="action" value="move">Move</button>
-  </span>
-  <button class="btn" type="button" data-bulk-remove>Remove</button>
+  <button class="btn btn-primary" type="button" data-bulk-draft data-max="100">Draft emails</button>
+  <input type="hidden" name="action" value="move">
+  <details class="menu menu-up" data-menu>
+    <summary class="btn">More</summary>
+    <div class="menu-list" data-glide>
+      <button type="button" data-bulk-remove>Remove from campaign</button>
+      <p class="menu-title">Move to</p>
+      {% for st in stages %}<button type="submit" name="stage_id" value="{{ st.id }}">{{ st.name }}</button>{% endfor %}
+    </div>
+  </details>
   <button class="btn btn-icon" type="button" data-clear-selection aria-label="Clear selection" title="Clear selection">{{ icon('close') }}</button>
 </form>
 

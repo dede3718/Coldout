@@ -63,9 +63,9 @@ def test_skips_people_with_a_draft_a_reply_or_no_email(client, session, campaign
 
 
 def test_more_than_fifty_is_refused(client, session, campaign, writer):
-    es = people(session, campaign, 51)
+    es = people(session, campaign, 101)
     r = bulk(client, campaign, es)
-    assert "at most 50" in events(r)["toast"]["message"] and writer.calls == []
+    assert "at most 100" in events(r)["toast"]["message"] and writer.calls == []
 
 
 def test_no_key_no_run(client, session, campaign, monkeypatch):
@@ -144,7 +144,7 @@ def test_banner_and_draft_chips(client, session, campaign):
     es = people(session, campaign, 2)
     bulk(client, campaign, es)
     r = client.get(f"/campaigns/{campaign.id}/draft-job")
-    assert "2 drafts</strong> to review" in r.text and f'href="/campaigns/{campaign.id}/review"' in r.text
+    assert "2 drafts</strong> ready" in r.text and f'href="/campaigns/{campaign.id}/review"' in r.text
     assert events(r)["toast"]["message"] == "2 drafts ready to review."
     assert "toast" not in events(client.get(f"/campaigns/{campaign.id}/draft-job"))  # announced once
     rows = client.get(f"/campaigns/{campaign.id}/rows").text
@@ -190,7 +190,7 @@ def test_review_walks_through_drafts(client, session, campaign):
     r = client.get(f"/campaigns/{campaign.id}/review/card?after={second.id}")
     assert "Draft 2 of 2" in r.text and "P2" in r.text
     r = client.post(f"/campaigns/{campaign.id}/review/{third.id}/discard")
-    assert "You've reached the end" in r.text and "1 skipped draft still waiting" in r.text
+    assert "You've reached the end" in r.text and "1 draft not sent yet" in r.text
     r = client.get(f"/campaigns/{campaign.id}/review")
     assert "Draft 1 of 1" in r.text and "P1" in r.text
 

@@ -69,16 +69,14 @@ def drain(session, mailer, now):
 
 def test_review_approve_send_through_the_pages(client, session, campaign, three):
     page = client.get(f"/campaigns/{campaign.id}/review").text
-    assert ">Approve</button>" in page and "Open in Outlook" not in page
+    assert ">Send</button>" in page and "Send all 3" in page and "Open in Outlook" not in page
     a, b, c = three
-    r = client.post(f"/campaigns/{campaign.id}/review/{a.id}/approve", data={"subject": "Hello Ana!", "body": "Edited"})
+    r = client.post(f"/campaigns/{campaign.id}/review/{a.id}/send", data={"subject": "Hello Ana!", "body": "Edited"})
     assert "Hello Bo" in r.text
-    client.post(f"/campaigns/{campaign.id}/review/{b.id}/approve")
+    client.post(f"/campaigns/{campaign.id}/review/{b.id}/send")
     bar = client.get(f"/campaigns/{campaign.id}/sending").text
-    assert "Send 2 emails" in bar and statuses(session) == ["approved", "approved"]
-    assert client.post(f"/messages/{a.id}/save", data={"body": "Changed later"}).status_code == 409, "sent as approved"
-    assert "Undo" in client.post(f"/campaigns/{campaign.id}/send").text
-    assert statuses(session) == ["scheduled", "scheduled"]
+    assert "Undo" in bar and statuses(session) == ["scheduled", "scheduled"]
+    assert client.post(f"/messages/{a.id}/save", data={"body": "Changed later"}).status_code == 409, "on its way as shown"
     mailer = Mailer()
     assert sending.send_next(session, mailer) is False, "nothing leaves during the undo time"
     stopped = client.post(f"/campaigns/{campaign.id}/send/stop")
@@ -94,22 +92,24 @@ def test_review_approve_send_through_the_pages(client, session, campaign, three)
         ("ana@coop.example", "Hello Ana!", "Edited"), ("bo@coop.example", "Hello Bo", "Dear Bo")]
     assert "2 emails sent" in client.get(f"/campaigns/{campaign.id}/sending", headers={"hx-current-url": "/review"}).text
     drain(session, mailer, utcnow() + timedelta(hours=1))
-    assert len(mailer.sent) == 2, "never twice, and never the one that wasn't approved"
+    assert len(mailer.sent) == 2, "never twice, and never the one you didn't send"
 
 
 def test_take_back_makes_it_a_draft_again(client, session, campaign, three):
     row = sending.approve(session, three[0])
-    assert "<h3>Approved</h3>" in client.get(f"/enrollments/{three[0].enrollment_id}/panel").text
+    assert "<h3>Ready to send</h3>" in client.get(f"/enrollments/{three[0].enrollment_id}/panel").text
     client.post(f"/campaigns/{campaign.id}/outgoing/{row.id}/take-back")
     session.expire_all()
     assert three[0].status == "draft" and statuses(session) == []
 
 
-def test_approve_from_the_panel_keeps_the_edits_and_sends_nothing(client, session, three):
-    r = client.post(f"/messages/{three[0].id}/approve", data={"subject": "Hello Ana!", "body": "Edited"})
+def test_send_from_the_panel_keeps_the_edits_and_can_be_undone(client, session, three):
+    r = client.post(f"/messages/{three[0].id}/send", data={"subject": "Hello Ana!", "body": "Edited"})
     session.expire_all()
-    assert "<h3>Approved</h3>" in r.text and "sendingChanged" in r.headers["HX-Trigger"]
-    assert statuses(session) == ["approved"] and (three[0].subject, three[0].body) == ("Hello Ana!", "Edited")
+    assert "Sending in a minute" in r.text and ">Undo</button>" in r.text and "sendingChanged" in r.headers["HX-Trigger"]
+    assert statuses(session) == ["scheduled"] and (three[0].subject, three[0].body) == ("Hello Ana!", "Edited")
+    client.post(f"/messages/{three[0].id}/take-back")
+    assert statuses(session) == [] and three[0].status == "draft"
 
 
 def test_needs_an_address_to_send_from(client, session, campaign, three):
@@ -117,7 +117,8 @@ def test_needs_an_address_to_send_from(client, session, campaign, three):
     mail_sync.save_settings({"address": ""})
     r = client.post(f"/campaigns/{campaign.id}/send")
     assert "Choose the address" in r.headers["hx-trigger"] and statuses(session) == ["approved"]
-    assert ">Approve</button>" not in client.get(f"/campaigns/{campaign.id}/review").text
+    review = client.get(f"/campaigns/{campaign.id}/review").text
+    assert ">Send</button>" not in review and "Connect your email to send" in review
 
 
 def test_waits_for_a_mailbox_check_and_gives_up_after_a_while(session, campaign, three):

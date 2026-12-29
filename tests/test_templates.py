@@ -53,8 +53,8 @@ def test_older_campaign_can_add_interview_stages_in_their_natural_place(session)
                                         "Awaiting reply", "Scheduling", "Interview scheduled", "Won", "Lost"]
     positions = [s.position for s in svc.get_stages(session, campaign.id)]
     assert positions == sorted(positions)
-    # Interview is complete now; Sales would only add "Call done".
-    assert [(o["key"], o["stages"]) for o in svc.stages_to_add(session, campaign.id)] == [("sales", ["Call done"])]
+    # Interview is complete now; Sales would only add "Call done", which makes no sense alone.
+    assert svc.stages_to_add(session, campaign.id) == []
     with pytest.raises(ValidationError):
         svc.add_template_stages(session, campaign.id, "interview")
     with pytest.raises(ValidationError):
@@ -107,9 +107,9 @@ def test_creating_with_a_deleted_template_shows_an_error(client, session):
 def test_stage_editor_adds_template_stages_and_saves_template(client, session):
     campaign = svc.create_campaign(session, {"name": "C"}, "custom")
     html = client.get(f"/campaigns/{campaign.id}/settings").text
-    assert "Add the Interview stages" in html and "Add the Sales stages" in html
+    assert "<strong>Interview</strong>" in html and "<strong>Sales</strong>" in html
     r = client.post(f"/campaigns/{campaign.id}/stages/from-template", data={"template": "interview"})
-    assert "Needs reply" in r.text and "Add the Interview stages" not in r.text and "Add the Sales stages" in r.text
+    assert "Needs reply" in r.text and "<strong>Interview</strong>" not in r.text and "<strong>Sales</strong>" not in r.text
     assert json.loads(r.headers["HX-Trigger"])["toast"]["message"].startswith("Added “Needs reply”")
     r = client.post(f"/campaigns/{campaign.id}/templates", data={"name": "My flow"})
     assert "Saved as template" in r.headers["HX-Trigger"]
@@ -121,7 +121,7 @@ def test_stage_editor_adds_template_stages_and_saves_template(client, session):
 
 def test_complete_sales_campaign_has_no_stages_to_add(client, session):
     campaign = svc.create_campaign(session, {"name": "S"}, "sales")
-    assert "Add the Sales stages" not in client.get(f"/campaigns/{campaign.id}/settings").text
+    assert "Add these stages" not in client.get(f"/campaigns/{campaign.id}/settings").text
 
 
 def test_drafting_is_replaced_by_outlook_note_in_all_conversation_stages(client, session, campaign, monkeypatch):

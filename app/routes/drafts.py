@@ -71,16 +71,15 @@ def email_section(enrollment_id: int, request: Request, session: SessionDep):
     return _section(request, session, _enrollment(session, enrollment_id))
 
 
-@router.post("/messages/{message_id}/approve")
-def approve(message_id: int, request: Request, session: SessionDep,
+@router.post("/messages/{message_id}/send")
+def send_draft(message_id: int, request: Request, session: SessionDep,
             subject: Annotated[str | None, Form()] = None, body: Annotated[str | None, Form()] = None):
-    """This email may go out as shown. Nothing is sent until you press Send."""
+    """Send this email as shown, after the undo time."""
     draft = _draft(session, message_id)
     _apply_edits(draft, subject, body)
     try:
-        sending.approve(session, draft)
-        events = {"toast": ("Approved. It goes out when you press Send.", "success"), "sendingChanged": True,
-                  "contactsChanged": True}
+        sending.send_one(session, draft)
+        events = {"sendingChanged": True, "contactsChanged": True}
     except sending.SendError as e:
         session.commit()  # keep the edits
         events = {"toast": (str(e), "error")}
@@ -99,7 +98,7 @@ def take_back(message_id: int, request: Request, session: SessionDep):
         toast = ("It's a draft again.", "success")
     except sending.SendError as e:
         toast = (str(e), "error")
-    return _section(request, session, _enrollment(session, enrollment_id), {"toast": toast, "sendingChanged": True})
+    return _section(request, session, _enrollment(session, enrollment_id), {"toast": toast, "sendingChanged": True, "contactsChanged": True})
 
 
 @router.post("/enrollments/{enrollment_id}/draft")
@@ -240,10 +239,10 @@ def mark_copied(message_id: int, request: Request, session: SessionDep,
 @router.post("/messages/{message_id}/discard")
 def discard_draft(message_id: int, request: Request, session: SessionDep):
     draft = _draft(session, message_id)
-    draft.archived_at = utcnow()
-    session.add(draft)
-    session.commit()
-    return _section(request, session, _enrollment(session, draft.enrollment_id), {"toast": ("Draft discarded.", "success")})
+    token = drafting.discard(session, [draft])
+    return _section(request, session, _enrollment(session, draft.enrollment_id), {
+        "toast": ("Draft discarded.", "success", {"label": "Undo", "url": f"/undo-discard/{token}"}),
+        "contactsChanged": True, "reviewChanged": True})
 
 
 # ---- Settings ------------------------------------------------------------------------------------
