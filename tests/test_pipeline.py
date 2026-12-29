@@ -199,7 +199,7 @@ def test_campaign_page_shows_status_banner_and_runs_rule(client, session, campai
     page = client.get(f"/campaigns/{campaign.id}").text
     assert "1 follow-up due" in page and "No reply after 2 follow-ups" in page
     contacted = client.get(f"/campaigns/{campaign.id}", params={"stage": stage(session, campaign, "contacted").id}).text
-    assert "1 person has not replied after" in contacted
+    assert "1 contact has not replied after" in contacted
     assert "1 follow-up due" in client.get("/campaigns").text
 
 
@@ -247,7 +247,7 @@ def test_context_menu_move_to_data(client, session, campaign):
 def test_panel_shows_history_and_contacted_info(client, session, campaign):
     _, e = contacted_days_ago(session, campaign, 2)
     panel = client.get(f"/enrollments/{e.id}/panel").text
-    assert "History" in panel and "Moved from “To contact” to “Contacted”" in panel
+    assert "Activity" in panel and "Moved from “To contact” to “Contacted”" in panel
     assert "Last contacted 2 days ago" in panel
     assert f'data-refresh-url="/enrollments/{e.id}/panel"' in panel
 

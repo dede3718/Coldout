@@ -222,7 +222,7 @@ def test_sorting_a_reply_moves_and_offers_undo(client, session, campaign):
     events = json.loads(r.headers["HX-Trigger"])
     assert events["toast"]["message"] == "Moved Ana to “Get back to them”." and events["toast"]["action"]["label"] == "Undo"
     replied = client.get(f"/campaigns/{campaign.id}/rows?stage={role(session, campaign, 'replied').id}").text
-    assert events["contactsChanged"] and "Danke, gerne." not in replied and "Every reply is sorted" in replied
+    assert events["contactsChanged"] and "Danke, gerne." not in replied and "No replies to sort" in replied
     session.refresh(e)
     assert e.stage_id == get_back.id
     client.post(events["toast"]["action"]["url"])
@@ -235,7 +235,7 @@ def test_replied_lists_hand_moved_and_unread_replies_too(client, session, campai
     pipeline.move_enrollments(session, [e], role(session, campaign, "replied").id)
     session.commit()
     html = client.get(f"/campaigns/{campaign.id}?stage={e.stage_id}").text
-    assert "Ben" in html and "moved here by hand" in html
+    assert "Ben" in html and "moved here manually" in html
 
 
 def test_ambiguous_campaign_emails_ask_which_campaign(client, session, campaign):

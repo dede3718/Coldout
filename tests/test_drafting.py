@@ -191,7 +191,7 @@ def test_sent_draft_becomes_the_sent_message_and_feeds_the_follow_up(client, ses
     # After the follow-up rule fires, the panel offers a follow-up that quotes the first email.
     assert pipeline.apply_follow_up_rule(session, campaign, now=utcnow() + timedelta(days=8)) == 1
     html = client.get(f"/enrollments/{enrollment.id}/panel").text
-    assert "Emails so far" in html and "Coffee interview" in html
+    assert "Email history" in html and "Coffee interview" in html
     r = client.post(f"/enrollments/{enrollment.id}/draft")
     assert "follow-up number 1" in writer.calls[-1]["user"]
     assert 'value="Re: Coffee interview"' in r.text
@@ -310,3 +310,21 @@ def test_existing_draft_stays_usable_after_a_reply_but_cannot_be_rewritten(clien
     session.commit()
     html = client.get(f"/enrollments/{enrollment.id}/panel").text
     assert "Open in Outlook" in html and "Discard" in html and "Rewrite with Claude" not in html
+
+
+def test_a_new_campaign_never_answers_a_conversation_from_another_one(client, session, campaign, writer):
+    """The same contact replied in an older campaign. In the new one they get the new first email."""
+    from app.services import campaigns as camp_svc
+    contact, old = add(session, campaign)
+    csvc.move_stage(session, old, csvc.stage_for_role(session, campaign.id, "replied").id)
+    session.add(Message(enrollment_id=old.id, direction="in", status="sent", subject="Re: Coffee",
+                        body="OLD CONVERSATION", sent_at=utcnow()))
+    session.commit()
+    new_campaign = camp_svc.create_campaign(session, {"name": "New one", "the_ask": "An interview"})
+    new, _ = csvc.enroll(session, new_campaign.id, contact)
+    session.commit()
+
+    assert drafting.draft_mode(session, new) == "first"
+    client.post(f"/enrollments/{new.id}/draft")
+    assert "OLD CONVERSATION" not in str(writer.calls)
+    assert "OLD CONVERSATION" not in client.get(f"/enrollments/{new.id}/panel").text

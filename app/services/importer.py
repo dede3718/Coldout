@@ -27,7 +27,7 @@ MAX_ROWS = 20_000
 TOKEN_RE = re.compile(r"^[a-f0-9]{32}$")
 
 FIELD_CHOICES = [
-    ("extra", "Keep as extra info"),
+    ("extra", "Custom field"),
     ("ignore", "Don't import"),
     ("first_name", "First name"),
     ("last_name", "Last name"),
@@ -313,7 +313,7 @@ def analyse(session: Session, campaign_id: int, upload: dict, mapping: list[str]
         earlier = seen_email.get(clean["email"]) if clean["email"] else seen_name.get(key)
         if earlier:
             planned.append(PlannedRow(line, "duplicate_in_file", clean, extra,
-                                      reason=f"Same person as line {earlier}"))
+                                      reason=f"Same contact as line {earlier}"))
             continue
         if clean["email"]:
             seen_email[clean["email"]] = line

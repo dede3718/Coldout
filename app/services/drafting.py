@@ -547,7 +547,7 @@ class ClaudeWriter:
         except anthropic.APIStatusError as e:
             raise DraftError(f"Claude had a problem ({e.status_code}). Try again in a moment.")
         if response.stop_reason == "refusal":
-            raise DraftError("Claude declined to write this email. Try rephrasing the brief or the instruction.")
+            raise DraftError("Claude declined to write this email. Try rephrasing the description or the instruction.")
         if response.stop_reason == "max_tokens":
             raise DraftError("Claude's answer was cut off. Try again.")
         text = "".join(block.text for block in response.content if block.type == "text")

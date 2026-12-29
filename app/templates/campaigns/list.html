@@ -29,7 +29,7 @@
       {% if s.total %}
       <div class="way" aria-hidden="true">{% for label, n in s.progress %}{% if n %}<i class="way-{{ loop.index }}" style="flex: {{ n }}"></i>{% endif %}{% endfor %}</div>
       <p class="way-key muted">{% for label, n in s.progress %}{% if n %}<span>{{ n }} {{ label }}</span> {% endif %}{% endfor %}</p>
-      {% else %}<p class="muted">No one added yet</p>{% endif %}
+      {% else %}<p class="muted">No contacts yet</p>{% endif %}
     </div>
     <div class="camp-next">
       {% if archived %}
@@ -46,8 +46,8 @@
 <div class="empty-state"><p>Campaigns you archive show up here.</p></div>
 {% else %}
 <div class="empty-state">
-  <h1>Start your first campaign</h1>
-  <p>Paste an email you already wrote, or say what it is about and let Claude write one.</p>
+  <h1>Create your first campaign</h1>
+  <p>Add contacts, let Claude draft the emails, then review and send them.</p>
   <a class="btn btn-primary" href="/campaigns/new" data-shortcut="n">{{ icon('plus') }}New campaign</a>
 </div>
 {% endif %}

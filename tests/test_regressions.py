@@ -52,7 +52,7 @@ def test_import_summary_states_the_arithmetic(client, session, campaign, tmp_pat
     r = client.post(f"/campaigns/{campaign.id}/import",
                     files={"file": ("c.csv", io.BytesIO(csv_bytes), "text/csv")}, follow_redirects=False)
     page = client.get(r.headers["location"]).text
-    assert "3 rows. Nothing is saved" in page and "Import 2 people" in page and "<strong>1</strong> row skipped" in page
+    assert "3 rows. Nothing is saved" in page and "Import 2 contacts" in page and "<strong>1</strong> row skipped" in page
 
 
 def test_context_menu_data_on_cards_and_rows(client, session, campaign):

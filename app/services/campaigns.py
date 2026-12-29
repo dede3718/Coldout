@@ -13,7 +13,7 @@ from app.services import email_texts
 ROLE_LABELS = {
     "new": "New contacts land here",
     "contacted": "Set when your first email to them is sent",
-    "follow_up": "People move here when a follow-up is due",
+    "follow_up": "Contacts move here when a follow-up is due",
     "replied": "A new reply you still need to look at",
     "your_turn": "They asked something: your turn to answer",
     "their_turn": "Set when you answer someone who replied: their turn",

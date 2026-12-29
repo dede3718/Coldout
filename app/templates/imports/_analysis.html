@@ -4,22 +4,22 @@
   <div class="form-alert" role="alert">{% for e in analysis.errors %}<p>{{ e }}</p>{% endfor %}</div>
   {% else %}
   {% set new, known = analysis.count('new'), analysis.count('existing') %}
-  <h2>What will happen</h2>
-  <p><strong>{{ new }}</strong> new {{ "person" if new == 1 else "people" }}
-    {%- if known %}, <strong>{{ known }}</strong> you already have{% endif %}
+  <h2>Import summary</h2>
+  <p><strong>{{ new }}</strong> new contact{{ "s" if new != 1 }}
+    {%- if known %}, <strong>{{ known }}</strong> existing{% endif %}
     {%- if analysis.skipped %}, <strong>{{ analysis.skipped }}</strong> row{{ "s" if analysis.skipped != 1 }} skipped{% endif %}.
     {% if analysis.already_enrolled %}{{ analysis.already_enrolled }} of them {{ "is" if analysis.already_enrolled == 1 else "are" }} already in this campaign and won't be added twice.{% endif %}</p>
   {% if analysis.contacted %}{% set n = analysis.contacted | length %}
   <div class="notice">
-    <p><strong>You already contacted {{ n }} of these people{% if analysis.contacted_by_campaign | length == 1 %} in “{{ analysis.contacted_by_campaign[0][0] }}”{% endif %}.</strong>
+    <p><strong>You already contacted {{ n }} of these contacts{% if analysis.contacted_by_campaign | length == 1 %} in “{{ analysis.contacted_by_campaign[0][0] }}”{% endif %}.</strong>
       {% if analysis.contacted_by_campaign | length > 1 %}{% for name, count in analysis.contacted_by_campaign[:5] %}{{ count }} in “{{ name }}”{{ ", " if not loop.last }}{% endfor %}{% if analysis.contacted_by_campaign | length > 5 %}, and more{% endif %}{% endif %}</p>
-    <label class="check"><input type="checkbox" name="skip_contacted" value="1" {% if analysis.skip_contacted %}checked{% endif %}> Leave {{ "them" if n != 1 else "this person" }} out of this import</label>
+    <label class="check"><input type="checkbox" name="skip_contacted" value="1" {% if analysis.skip_contacted %}checked{% endif %}> Exclude {{ "them" if n != 1 else "this contact" }} from this import</label>
   </div>
   {% endif %}
 
   {% if known %}
   <fieldset class="fieldset">
-    <legend>For people you already have</legend>
+    <legend>Existing contacts</legend>
     {% for key, label in strategies.items() %}
     <label class="check"><input type="radio" name="strategy" value="{{ key }}" {% if key == strategy %}checked{% endif %}> {{ label }}</label>
     {% endfor %}
@@ -30,7 +30,7 @@
 
   {% if analysis.problems %}
   <details class="fold">
-    <summary>{{ analysis.problems | length }} row{{ "s" if analysis.problems | length != 1 }} will be skipped, show why</summary>
+    <summary>{{ analysis.problems | length }} row{{ "s" if analysis.problems | length != 1 }} will be skipped</summary>
     <ul class="plain-list">
       {% for p in analysis.problems[:50] %}
       <li><strong>Line {{ p.line }}</strong>{% if p.values.get('first_name') or p.values.get('email') %} ({{ [p.values.get('first_name', ''), p.values.get('last_name', ''), p.values.get('email', '')] | select | join(" ") }}){% endif %}: {{ p.reason }}</li>
@@ -44,7 +44,7 @@
     <summary>Preview the first {{ preview | length }} rows</summary>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Name</th><th>Email</th><th>Company</th><th>Role</th><th>Extra info</th></tr></thead>
+        <thead><tr><th>Name</th><th>Email</th><th>Company</th><th>Role</th><th>Custom fields</th></tr></thead>
         <tbody>
           {% for values, extra in preview %}
           <tr>
@@ -62,7 +62,7 @@
   {% endif %}
   <div class="form-actions save-bar">
     <button class="btn btn-primary" type="submit" {% if analysis.errors or not analysis.importable %}disabled{% endif %}>
-      Import {{ analysis.importable }} {{ "person" if analysis.importable == 1 else "people" }}</button>
+      Import {{ analysis.importable }} contact{{ "s" if analysis.importable != 1 }}</button>
     <a class="btn btn-ghost" href="/campaigns/{{ campaign.id }}">Cancel</a>
   </div>
 </div>
