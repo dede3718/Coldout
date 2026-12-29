@@ -100,6 +100,7 @@ mark { background: var(--mark); color: var(--mark-ink); border-radius: 3px; padd
 .icon-btn:hover { background: var(--hover); color: var(--ink); }
 .link-btn { border: 0; background: none; padding: 0; text-align: left; font-weight: 600; color: var(--blue); }
 .insert-row { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+#email-title + .seg { margin-top: 10px; }
 .link-btn:hover { text-decoration: underline; text-underline-offset: .2em; }
 .when-busy { display: none; }
 .htmx-request .when-idle, .htmx-request.btn .when-idle { display: none; }

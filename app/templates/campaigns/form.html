@@ -1,18 +1,20 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, field_error, marked_box %}
 {% block title %}{{ campaign.name if campaign else "New campaign" }}{% endblock %}
-{% macro about(rows) %}
+{% macro name() %}
       <div class="field">
         <label for="name">Campaign name</label>
         <input id="name" name="name" value="{{ form.name }}" maxlength="120" required autocomplete="off" placeholder="Coffee roasters, spring"
                {% if form.errors.name %}aria-invalid="true" aria-describedby="name-error"{% endif %} {% if not campaign %}autofocus{% endif %}>
         {{ field_error(form, 'name') }}
       </div>
+{% endmacro %}
+{% macro description(label, rows, hint) %}
       <div class="field">
-        <label for="the_ask">Description <span class="muted">(optional)</span></label>
+        <label for="the_ask">{{ label }}{% if campaign %} <span class="muted">(optional)</span>{% endif %}</label>
         <textarea id="the_ask" name="the_ask" rows="{{ rows }}" autocomplete="off"
                   placeholder="Interviews for a report on the coffee value chain: 30 minutes on video, and they get the final report.">{{ form.the_ask }}</textarea>
-        <p class="hint">Claude uses it when it writes emails and answers replies.</p>
+        <p class="hint">{{ hint }}</p>
       </div>
 {% endmacro %}
 {% macro first_email(rows) %}
@@ -39,10 +41,21 @@
   <form method="post" class="form" id="campaign-form" data-submit-once data-warn-unsaved{% if form.errors %} data-dirty="1"{% endif %} action="/campaigns" novalidate>
     <button type="submit" hidden></button>{# Enter in a field saves: browsers press the first button of a form #}
     {% if form.errors %}<div class="form-alert" role="alert">Please fix the highlighted fields.</div>{% endif %}
-    {{ about(3) }}
-    <h2>First email <span class="muted">(optional)</span></h2>
-    <p class="section-note">Paste an email you already wrote, in any language. Leave it empty and Claude writes one from the description.</p>
-    {{ first_email(10) }}
+    {{ name() }}
+    {% set by_claude = form.the_ask and not form.first_email %}
+    <h2 id="email-title">First email</h2>
+    <div class="seg" role="radiogroup" aria-labelledby="email-title">
+      <label><input type="radio" name="email_by" value="me" data-shows="email-mine" {% if not by_claude %}checked{% endif %}>Use my own email</label>
+      <label><input type="radio" name="email_by" value="claude" data-shows="email-claude" {% if by_claude %}checked{% endif %}>Let Claude write it</label>
+    </div>
+    {# The hidden half is disabled, so what was typed there isn't sent. #}
+    <fieldset class="fieldset" id="email-mine" aria-label="Your own email" {% if by_claude %}hidden disabled{% endif %}>
+      <p class="section-note">Write it here or paste one you already sent, in any language. You can add follow-ups afterwards.</p>
+      {{ first_email(10) }}
+    </fieldset>
+    <fieldset class="fieldset" id="email-claude" aria-label="What Claude needs to know" {% if not by_claude %}hidden disabled{% endif %}>
+      {{ description("What is this campaign about?", 5, "Say who you are and what you ask for, in the language of the email. You can change what Claude writes before anything is sent.") }}
+    </fieldset>
   </form>
   <h2 id="stages-title">Stages</h2>
   {% if form.errors.template %}<p class="field-error">{{ form.errors.template }}</p>{% endif %}
@@ -100,7 +113,8 @@
     </section>
     <section>
       <h2>About this campaign</h2>
-      {{ about(6) }}
+      {{ name() }}
+      {{ description("Description", 6, "Claude reads it when it answers replies, writes a personal sentence or writes an email for you. Your own emails work without it.") }}
       <details class="fold" {% if form.errors.follow_up_days or form.errors.max_follow_ups or form.errors.model or form.errors.booking_link %}open{% endif %}>
         <summary>More options</summary>
         <div class="field-row">
