@@ -7,7 +7,7 @@
   <td class="select-cell"><input type="checkbox" data-select-id="{{ r.enrollment.id }}" aria-label="Select {{ r.name }}"></td>
   <td>
     <span class="cell-main">{{ r.name }}{% if r.enrollment.id in drafted %} <span class="draft-chip" title="A draft is waiting for review">Draft</span>{% endif %}</span>
-    <span class="cell-sub">{{ r.contact.email or "No email" }}</span>
+    <span class="cell-sub">{{ r.contact.email or "No email" }}{% if r.contact.id in referred_by %} · Referred by {{ referred_by[r.contact.id] }}{% endif %}</span>
   </td>
   <td>{{ r.company.name if r.company else "—" }}</td>
   <td class="col-optional">{{ r.contact.role or "—" }}</td>

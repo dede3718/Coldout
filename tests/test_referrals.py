@@ -5,7 +5,8 @@ from datetime import timedelta
 import pytest
 from sqlmodel import select
 
-from app.models import Contact, Enrollment, Referral, utcnow
+from app.models import Contact, Enrollment, MailEvent, Referral, Stage, utcnow
+from app.services import contacts as csvc
 from app.services import mail_sync, pipeline, referrals
 from app.services.reply_sorting import JevSorter, Verdict
 from tests.test_mail_sync import add, role
@@ -35,6 +36,18 @@ def test_name_guess(email, name):
     assert referrals.guess_name(email) == name
 
 
+@pytest.mark.parametrize("text,names", [
+    ("Please contact my colleague Maria Gomez at maria@coop.example.", ["Maria Gomez"]),
+    ("Contact Thomas de Vries instead.", ["Thomas de Vries", "Contact Thomas de Vries"]),
+    ("Ask Ms. Keller there. Thanks, talk in October", ["Keller"]),
+    ("Écrivez à Élise Müller-Roth", ["Élise Müller-Roth"]),
+    ("You should talk to our head of sourcing instead.", []),
+    ("Hi Sam,\nask Peter Lang.\nBest regards,\nAna Rochat", ["Peter Lang"]),  # not you, not the sender
+])
+def test_candidate_names(text, names):
+    assert referrals.candidate_names(text, exclude=["Ana Rochat", "Sam"]) == names
+
+
 # ---- The Jev question (real SDK, fake network) ---------------------------------------------------------
 
 def test_referral_question_only_when_the_reply_has_addresses(monkeypatch):
@@ -50,6 +63,18 @@ def test_referral_question_only_when_the_reply_has_addresses(monkeypatch):
     transport, seen = fake_network()
     verdict = JevSorter(transport).sort("No addresses here", "Re: x", "ask", None, [])
     assert "referral_email" not in json.loads(seen[0].content)["questions"] and verdict.referral_email is None
+
+
+def test_name_question_only_when_the_reply_has_names(monkeypatch):
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k" * 30)
+    body = jev_response("referral", 0.95)
+    body["answers"]["referral_name"] = {"type": "choice", "choice": "name_1", "confidence": 0.9,
+                                        "probabilities": {"name_1": 0.93, "none": 0.07}}
+    transport, seen = fake_network(body=body)
+    verdict = JevSorter(transport).sort("Ask Peter Lang", "Re: x", "ask", None, [], ["Peter Lang"])
+    questions = json.loads(seen[0].content)["questions"]
+    assert questions["referral_name"]["criteria"]["name_1"] == "Peter Lang" and "referral_email" not in questions
+    assert (verdict.referral_name, verdict.referral_name_p) == ("Peter Lang", 0.93)
 
 
 def test_none_means_no_referral(monkeypatch):
@@ -70,27 +95,93 @@ def referral_verdict(email="maria.gomez@coop.example", p=0.92, outcome="referral
 REPLY = "I'm not the right person, please contact my colleague Maria at maria.gomez@coop.example."
 
 
-def test_referral_reply_creates_a_suggestion_and_one_click_adds_the_person(client, session, campaign):
+def referred_people(session, campaign):
+    return {csvc.display_name(c): (c, e, stage) for c, e, stage in session.exec(
+        select(Contact, Enrollment, Stage).join(Enrollment, Enrollment.contact_id == Contact.id)
+        .join(Stage, Stage.id == Enrollment.stage_id)
+        .where(Enrollment.campaign_id == campaign.id, Enrollment.archived_at.is_(None)))}
+
+
+def test_a_clear_referral_lands_in_to_contact_by_itself(client, session, campaign):
     e = contacted(session, campaign)  # Ana, ana@coop.example
     referrer = session.get(Contact, e.contact_id)
     sorter = FakeSorter(referral_verdict())
     mail_sync.sync_emails(session, [reply(body=REPLY)], sorter=sorter)
     assert sorter.calls[0]["candidates"] == ["maria.gomez@coop.example"]  # sender's own address excluded
+    assert sorter.calls[0]["names"] == ["Maria"]
+    maria, enrollment, stage = referred_people(session, campaign)["Maria Gomez"]
+    assert stage.system_role == "new" and "Referred by Ana" in maria.notes and maria.company_id == referrer.company_id
+    assert session.exec(select(Referral)).one().status == "added"
+    assert "added Maria Gomez to To contact" in session.exec(select(MailEvent)).one().action
+    assert pipeline.history(session, enrollment)[-1]["by"] == "by Jev"
+    # You see where they came from, on both sides, and nothing is left to decide.
+    assert "Referred by Ana" in client.get(f"/campaigns/{campaign.id}/rows").text
+    assert "Referred by" in client.get(f"/enrollments/{enrollment.id}/panel").text
+    panel = client.get(f"/enrollments/{e.id}/panel").text
+    assert "Referred you to" in panel and "Maria Gomez</button>" in panel and "Add as contact" not in panel
+    assert "People you were referred to" not in client.get("/inbox").text
+    # The same reply seen again (overlapping sync) changes nothing.
+    mail_sync.sync_emails(session, [reply(body=REPLY)], sorter=sorter)
+    assert len(session.exec(select(Referral)).all()) == 1
+
+
+def test_someone_named_without_an_address_is_added_too(client, session, campaign):
+    contacted(session, campaign)
+    verdict = Verdict("english", 0.98, "referral", 0.95, 0.02, referral_name="Peter Lang", referral_name_p=0.9)
+    sorter = FakeSorter(verdict)
+    mail_sync.sync_emails(session, [reply(body="You should talk to Peter Lang, our head of sourcing.")], sorter=sorter)
+    assert sorter.calls[0]["names"] == ["Peter Lang"]
+    peter, enrollment, stage = referred_people(session, campaign)["Peter Lang"]
+    assert peter.email is None and stage.system_role == "new" and "Referred by Ana" in peter.notes
+    rows = client.get(f"/campaigns/{campaign.id}/rows").text
+    assert "No email · Referred by Ana" in rows
+    assert client.get(f"/enrollments/{enrollment.id}/panel").status_code == 200
+    # Someone else naming him doesn't create a second Peter.
+    _, bo = add(session, campaign, "Bo", "bo@other.example")
+    referral = referrals.suggest(session, bo, None, "", "Peter Lang")
+    assert referrals.add_automatically(session, referral) and referral.contact_id == peter.id
+
+
+def test_the_name_in_the_reply_beats_the_one_guessed_from_the_address(session, campaign):
+    contacted(session, campaign)
+    verdict = Verdict("english", 0.98, "referral", 0.95, 0.02, referral_email="mg@coop.example", referral_p=0.95,
+                      referral_name="Maria Gomez", referral_name_p=0.9)
+    mail_sync.sync_emails(session, [reply(body="Ask Maria Gomez, mg@coop.example")], sorter=FakeSorter(verdict))
+    assert referred_people(session, campaign)["Maria Gomez"][0].email == "mg@coop.example"
+
+
+@pytest.mark.parametrize("verdict", [
+    referral_verdict(p=0.7),  # not sure enough whose address it is
+    Verdict("french", 0.98, "referral", 0.95, 0.02, referral_email="maria.gomez@coop.example", referral_p=0.95),
+    Verdict("english", 0.98, "referral", 0.7, 0.02, referral_email="maria.gomez@coop.example", referral_p=0.95),
+    Verdict("english", 0.98, "referral", 0.95, 0.4, referral_email="maria.gomez@coop.example", referral_p=0.95),
+])
+def test_a_less_clear_referral_waits_for_one_click(client, session, campaign, verdict):
+    contacted(session, campaign)
+    mail_sync.sync_emails(session, [reply(body=REPLY)], sorter=FakeSorter(verdict))
+    assert "Maria Gomez" not in referred_people(session, campaign)
     suggestion = session.exec(select(Referral)).one()
     assert (suggestion.email, suggestion.first_name, suggestion.last_name, suggestion.status) == \
         ("maria.gomez@coop.example", "Maria", "Gomez", "pending")
     html = client.get("/inbox").text
     assert "People you were referred to (1)" in html and "Suggested by Ana" in html
-    assert 'id="needs-you-count" >1</span>' in html
     r = client.post(f"/referrals/{suggestion.id}/add")
     assert events(r)["toast"]["message"] == "Maria Gomez added to “Coffee chain interviews” (To contact)."
     session.expire_all()
-    maria = session.exec(select(Contact).where(Contact.email == "maria.gomez@coop.example")).one()
-    assert "Referred by Ana" in maria.notes and maria.company_id == referrer.company_id
-    enrollment = session.exec(select(Enrollment).where(Enrollment.contact_id == maria.id)).one()
-    assert enrollment.campaign_id == campaign.id and enrollment.stage_id == role(session, campaign, "new").id
+    assert referred_people(session, campaign)["Maria Gomez"][2].system_role == "new"
     assert session.get(Referral, suggestion.id).status == "added"
     assert client.post(f"/referrals/{suggestion.id}/add").status_code == 404
+
+
+@pytest.mark.parametrize("how", ["deleted", "removed"])
+def test_people_you_took_out_are_never_put_back_by_themselves(client, session, campaign, how):
+    contacted(session, campaign)
+    maria, e = add(session, campaign, "Maria", "maria.gomez@coop.example")
+    client.post(f"/contacts/{maria.id}/archive" if how == "deleted" else f"/enrollments/{e.id}/remove")
+    session.expire_all()
+    mail_sync.sync_emails(session, [reply(body=REPLY)], sorter=FakeSorter(referral_verdict()))
+    assert session.exec(select(Referral)).one().status == "pending"
+    assert "Maria" not in client.get(f"/campaigns/{campaign.id}/rows").text
 
 
 def test_existing_contact_is_reused_not_duplicated(client, session, campaign):
@@ -99,12 +190,15 @@ def test_existing_contact_is_reused_not_duplicated(client, session, campaign):
     add(session, other, "Maria", "maria.gomez@coop.example")
     contacted(session, campaign)
     mail_sync.sync_emails(session, [reply(body=REPLY)], sorter=FakeSorter(referral_verdict()))
-    client.post(f"/referrals/{session.exec(select(Referral)).one().id}/add")
-    session.expire_all()
     assert len(session.exec(select(Contact).where(Contact.email == "maria.gomez@coop.example")).all()) == 1
+    assert "Maria" in referred_people(session, campaign)
 
 
-@pytest.mark.parametrize("verdict", [referral_verdict(p=0.4), referral_verdict(outcome="question")])
+@pytest.mark.parametrize("verdict", [
+    referral_verdict(p=0.4), referral_verdict(outcome="question"),
+    # An address nobody is sure about: the name alone isn't used instead.
+    Verdict("english", 0.98, "referral", 0.95, 0.02, referral_email="maria.gomez@coop.example", referral_p=0.4,
+            referral_name="Maria", referral_name_p=0.95)])
 def test_no_suggestion_when_unsure_or_not_a_referral(session, campaign, verdict):
     contacted(session, campaign)
     mail_sync.sync_emails(session, [reply(body=REPLY)], sorter=FakeSorter(verdict))
@@ -113,7 +207,7 @@ def test_no_suggestion_when_unsure_or_not_a_referral(session, campaign, verdict)
 
 def test_dismiss_and_panel_buttons(client, session, campaign):
     e = contacted(session, campaign)
-    mail_sync.sync_emails(session, [reply(body=REPLY)], sorter=FakeSorter(referral_verdict()))
+    mail_sync.sync_emails(session, [reply(body=REPLY)], sorter=FakeSorter(referral_verdict(p=0.7)))
     panel = client.get(f"/enrollments/{e.id}/panel").text
     assert "Referred you to" in panel and "Add as contact" in panel
     suggestion = session.exec(select(Referral)).one()

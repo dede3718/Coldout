@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from sqlmodel import Session, select
 
 from app.models import AiCall, Campaign, Contact, Enrollment, Judgment, MailEvent, Message, Stage, utcnow
-from app.services import calendar_sync, drafting, jev, pipeline, referrals, reply_sorting, settings_store
+from app.services import calendar_sync, contacts as csvc, drafting, jev, pipeline, referrals, reply_sorting, settings_store
 from app.services.contacts import display_name
 from app.services.outlook import ReceivedEmail
 
@@ -221,8 +221,10 @@ def _ask_jev(session: Session, enrollment: Enrollment, subject: str, body: str, 
     contact = session.get(Contact, enrollment.contact_id)
     own = {a.lower() for a in load_settings()["accounts"]}
     candidates = referrals.candidate_emails(body, exclude=own | {(contact.email or "").lower()})
+    names = referrals.candidate_names(body, exclude=[f"{contact.first_name} {contact.last_name}",
+                                                     drafting.load_profile()["sender_name"]])
     try:
-        return sorter.sort(body, subject, campaign.the_ask, earlier, candidates), None
+        return sorter.sort(body, subject, campaign.the_ask, earlier, candidates, names), None
     except jev.JevError as e:
         return None, f"Jev failed: {e}"
     except Exception as e:  # never let Jev break the sync: the reply simply waits for the user
@@ -230,8 +232,9 @@ def _ask_jev(session: Session, enrollment: Enrollment, subject: str, body: str, 
 
 
 def _save_verdict(session: Session, enrollment: Enrollment, message: Message | None,
-                  verdict: reply_sorting.Verdict) -> None:
-    """Keep Jev's raw answers (shown in the panel and "Needs you") and log the tiny cost."""
+                  verdict: reply_sorting.Verdict) -> str:
+    """Keep Jev's raw answers (shown in the panel and "Needs you") and log the tiny cost. If they sent you to
+    someone else, add or suggest that person. Returns what happened with them, in plain words."""
     message_id = message.id if message is not None else None
     for key, answer, p in (("reply_language", verdict.language, verdict.language_p),
                            ("reply_outcome", verdict.outcome, verdict.outcome_p),
@@ -244,8 +247,20 @@ def _save_verdict(session: Session, enrollment: Enrollment, message: Message | N
     if verdict.referral_email:
         session.add(Judgment(enrollment_id=enrollment.id, message_id=message_id, question_key="referral_email",
                              answer=verdict.referral_email, probability=verdict.referral_p, model=verdict.model))
-        if verdict.outcome == "referral" and verdict.referral_p >= referrals.MIN_PROBABILITY:
-            referrals.suggest(session, enrollment, message_id, verdict.referral_email)
+    if verdict.referral_name:
+        session.add(Judgment(enrollment_id=enrollment.id, message_id=message_id, question_key="referral_name",
+                             answer=verdict.referral_name, probability=verdict.referral_name_p, model=verdict.model))
+    person = verdict.referred_person(referrals.MIN_PROBABILITY)
+    referral = referrals.suggest(session, enrollment, message_id, *person) if person else None
+    if referral is None:
+        return ""
+    sure = (verdict.is_english and verdict.outcome_p >= reply_sorting.AUTO_OUTCOME
+            and verdict.stop_p < reply_sorting.STOP_MAYBE
+            and verdict.referred_person(referrals.AUTO_PROBABILITY) is not None)
+    if sure and referrals.add_automatically(session, referral):
+        stage = csvc.stage_for_role(session, enrollment.campaign_id, "new")
+        return f"added {referrals.label(referral)} to {stage.name}"
+    return f"suggested {referrals.label(referral)} as a new contact"
 
 
 def apply_reply(session: Session, enrollment: Enrollment, stage: Stage, subject: str,
@@ -280,7 +295,8 @@ def apply_reply(session: Session, enrollment: Enrollment, stage: Stage, subject:
     message = _record_message(session, enrollment, "in", subject, at, key, body)
     if verdict is not None:
         session.flush()
-        _save_verdict(session, enrollment, message, verdict)
+        referred = _save_verdict(session, enrollment, message, verdict)
+        action += f"; {referred}" if referred else ""
     session.commit()
     return outcome, action
 

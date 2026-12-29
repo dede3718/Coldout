@@ -59,6 +59,33 @@ REFERRAL_CASES = [
 ]
 
 
+# Referral name picking: (reply text, the name Jev should pick, or None)
+NAME_CASES = [
+    ("I'm not the right person. Please contact my colleague Maria Gomez at maria.gomez@coop.example.", "Maria Gomez"),
+    ("You should really talk to Peter Lang, our head of sourcing. He knows this much better than I do.", "Peter Lang"),
+    ("Sourcing moved to our Geneva office last year. Ask Ms Keller there.", "Keller"),
+    ("Contact Thomas de Vries instead, he runs procurement at Kaffee Handel.", "Thomas de Vries"),
+    ("You should really talk to our head of sourcing instead.", None),
+    ("Please write to our purchasing team in Zurich, they handle these requests.", None),
+]
+
+
+def check_names(sorter):
+    from app.services.referrals import AUTO_PROBABILITY, candidate_emails, candidate_names
+    right = 0
+    print("\nreferral name picking:")
+    for text, expected in NAME_CASES:
+        names = candidate_names(text, exclude=["Ana Rochat", "Sam"])
+        verdict = sorter.sort(text, "Re: " + EARLIER["subject"], REQUEST, EARLIER,
+                              candidate_emails(text, exclude={"ana@coop.example"}), names)
+        ok = verdict.referral_name == expected
+        right += ok
+        action = "added by itself" if verdict.referred_person(AUTO_PROBABILITY) else "asks or nothing"
+        print(f"  {text[:58]:<60} picked {verdict.referral_name or 'none':<18} {verdict.referral_name_p:>4.0%} "
+              f"{verdict.outcome} {verdict.outcome_p:.0%} {action}  from {names}{'' if ok else '   <-- miss'}")
+    print(f"referral name right: {right}/{len(NAME_CASES)}")
+
+
 def check_referrals(sorter):
     from app.services.referrals import candidate_emails
     right = 0
@@ -117,6 +144,7 @@ def main():
           f"when < 80%: {sum(r['outcome_ok'] for r in unsure)}/{len(unsure)}")
     print(f"input tokens: {tokens}  cost: ${tokens * 0.042 / 1_000_000:.6f}")
     check_referrals(sorter)
+    check_names(sorter)
 
 
 if __name__ == "__main__":

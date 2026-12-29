@@ -54,6 +54,8 @@ class Verdict:
     input_tokens: int = 0
     referral_email: str | None = None  # the address Jev picked as "the person to contact instead"
     referral_p: float = 0.0
+    referral_name: str | None = None   # ... and their name, when the reply gives one
+    referral_name_p: float = 0.0
 
     @property
     def cost_usd(self) -> float:
@@ -62,6 +64,16 @@ class Verdict:
     @property
     def is_english(self) -> bool:
         return self.language == "english" and self.language_p >= AUTO_LANGUAGE
+
+    def referred_person(self, min_p: float) -> tuple[str, str] | None:
+        """(email or "", name or "") of the person they send you to, if Jev is at least this sure of either."""
+        if self.outcome != "referral":
+            return None
+        email = self.referral_email if self.referral_email and self.referral_p >= min_p else ""
+        name = self.referral_name if self.referral_name and self.referral_name_p >= min_p else ""
+        if self.referral_email and not email:
+            return None  # an address is given but it's unclear whose: don't fall back to the name alone
+        return (email, name) if email or name else None
 
     def summary(self) -> str:
         """e.g. "agrees (93%)"."""
@@ -117,8 +129,9 @@ class JevSorter:
         return bool(jev.api_key())
 
     def sort(self, reply_text: str, subject: str, request: str, earlier_email: dict | None,
-             candidates: list[str] | None = None) -> Verdict:
-        """candidates: email addresses found in the reply by code; Jev only picks among them (or none)."""
+             candidates: list[str] | None = None, names: list[str] | None = None) -> Verdict:
+        """candidates, names: email addresses and names found in the reply by code; Jev only picks among them
+        (or none)."""
         import typesafe_sdk
         from typesafe_sdk import Choice, Noul
         state = {"reply": {"subject": subject, "text": reply_text},
@@ -144,6 +157,13 @@ class JevSorter:
                              "email address belongs to that suggested person?",
                 criteria={**labels, "none": "None of these: no other person is suggested, or the address is the "
                                             "author's own, a generic one, or someone merely copied in"})
+        name_labels = {f"name_{i + 1}": name for i, name in enumerate(names or [])}
+        if name_labels:
+            questions["referral_name"] = Choice(
+                instructions="`reply.text` may suggest contacting another person instead of its author. Which of "
+                             "these is that suggested person's name?",
+                criteria={**name_labels, "none": "None of these: no other person is suggested, or it is the author, "
+                                                 "a company, a place or an ordinary word"})
         try:
             with typesafe_sdk.TypeSafeClient(api_key=jev.api_key(), model=MODEL, timeout=20,
                                              retry=typesafe_sdk.RetryPolicy(max_retries=1),
@@ -159,9 +179,12 @@ class JevSorter:
             raise jev.JevError(f"TypeSafe had a problem ({type(e).__name__})")
         language, outcome = response.choices["language"], response.choices["outcome"]
         referral = response.choices.get("referral_email") if labels else None
+        named = response.choices.get("referral_name") if name_labels else None
         return Verdict(language=language.choice, language_p=language.probabilities[language.choice],
                        outcome=outcome.choice, outcome_p=outcome.probabilities[outcome.choice],
                        stop_p=response.nouls["stop"].noul, model=response.model or MODEL,
                        input_tokens=(response.usage.input_tokens or 0) if response.usage else 0,
                        referral_email=labels.get(referral.choice) if referral else None,
-                       referral_p=referral.probabilities[referral.choice] if referral else 0.0)
+                       referral_p=referral.probabilities[referral.choice] if referral else 0.0,
+                       referral_name=name_labels.get(named.choice) if named else None,
+                       referral_name_p=named.probabilities[named.choice] if named else 0.0)

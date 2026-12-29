@@ -62,6 +62,7 @@ def _list_ctx(session: Session, campaign: Campaign, q: str, stage: str, sort: st
         "drafted": {m.enrollment_id for m in draft_jobs.drafts_to_review(session, campaign.id)},
         "draft_cost": drafting.estimate_draft_cost(session, campaign),
         "next_meetings": calendar_sync.next_meetings(session, campaign.id),
+        "referred_by": referrals.referred_by(session, campaign.id),
     }
 
 
@@ -119,7 +120,7 @@ def _panel(request: Request, session: Session, enrollment: Enrollment, form: Con
                             if c[0].id != enrollment.campaign_id],
         "company_names": svc.company_names(session), "name": svc.display_name(contact),
         "meetings": calendar_sync.meetings_for(session, enrollment.id),
-        "referrals": referrals.for_enrollment(session, enrollment.id),
+        "referrals": referrals.panel_view(session, enrollment),
         **email_context(session, enrollment),
     }, status_code=status_code, headers=headers)
 
