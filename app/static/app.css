@@ -100,6 +100,7 @@ mark { background: var(--mark); color: var(--mark-ink); border-radius: 3px; padd
 .icon-btn:hover { background: var(--hover); color: var(--ink); }
 .link-btn { border: 0; background: none; padding: 0; text-align: left; font-weight: 600; color: var(--blue); }
 .insert-row { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+#email-title + .seg { margin-top: 10px; }
 .link-btn:hover { text-decoration: underline; text-underline-offset: .2em; }
 .when-busy { display: none; }
 .htmx-request .when-idle, .htmx-request.btn .when-idle { display: none; }
@@ -246,6 +247,7 @@ body.is-dragging .stage-tab { box-shadow: inset 0 0 0 1px #ffffff70; }
 .save-state { font-size: 13.5px; }
 .rewrite { margin-top: 14px; }
 .rewrite > summary { font-weight: 500; }
+.set-body .rewrite > .actions { margin-top: 12px; }
 .say { display: flex; gap: 8px; align-items: end; margin-top: 10px; }
 .say .field { flex: 1; margin: 0; }
 

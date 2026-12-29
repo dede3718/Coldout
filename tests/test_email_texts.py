@@ -275,3 +275,15 @@ def test_older_campaigns_keep_a_language_chosen_by_hand_until_they_have_an_email
     assert '"language": "French"' in drafting.campaign_system(campaign)[1]["text"]
     store(session, campaign)
     assert '"language"' not in drafting.campaign_system(campaign)[1]["text"]
+
+
+def test_new_campaign_asks_for_a_description_only_when_claude_writes(client):
+    import re
+
+    def closed(html, part):
+        return "hidden disabled" in re.search(rf'<fieldset[^>]*id="{part}"[^>]*>', html)[0]
+    html = client.get("/campaigns/new").text
+    assert closed(html, "email-claude") and not closed(html, "email-mine")
+    # A mistake elsewhere keeps the choice that was made.
+    html = client.post("/campaigns", data={"name": "", "the_ask": "Interviews"}).text
+    assert closed(html, "email-mine") and not closed(html, "email-claude")
