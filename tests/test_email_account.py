@@ -11,7 +11,7 @@ from sqlmodel import select
 from app import presence
 from app.main import create_app
 from app.models import Enrollment, MailEvent, Meeting, Message, StageChange, utcnow
-from app.services import gmail, google_auth, mail_sync, mailbox, outlook, pipeline, settings_store
+from app.services import gmail, google_auth, mail_sync, mailbox, oauth, outlook, pipeline, settings_store
 from app.services.outlook import CalendarMeeting, OutlookComSource, OutlookUnavailable, ReceivedEmail, SentEmail
 from tests.fake_google import FakeGoogle, draft_email, gmail_message
 from tests.test_mail_sync import FakeOutlook, add, role
@@ -20,12 +20,12 @@ from tests.test_mail_sync import FakeOutlook, add, role
 @pytest.fixture
 def google(monkeypatch):
     fake = FakeGoogle()
-    monkeypatch.setattr(google_auth, "http", fake.client)
-    monkeypatch.setattr(google_auth, "_access", {"token": None, "until": 0.0})
+    monkeypatch.setattr(google_auth.account, "http", fake.client)
+    monkeypatch.setattr(google_auth.account, "_access", {"token": None, "until": 0.0})
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "coldout-id")
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "coldout-secret")
     real_sleep = time.sleep
-    monkeypatch.setattr(google_auth.time, "sleep", lambda s: real_sleep(0))
+    monkeypatch.setattr(oauth.time, "sleep", lambda s: real_sleep(0))
     return fake
 
 
@@ -45,7 +45,7 @@ def web(engine, opened):
 
 @pytest.fixture
 def signed_in(google, session):
-    google_auth.finish(**google.sign_in(google_auth.start("http://127.0.0.1:8420/sync/google/done")))
+    google_auth.account.finish(**google.sign_in(google_auth.account.start(8420, "/sync/google/done")))
     mail_sync.use_account(session, "google", google.address)
     return google
 
@@ -61,7 +61,7 @@ def joined(session, *enrollments, days=5):
 # ---- Signing in with Google --------------------------------------------------------------------------
 
 def test_sign_in_with_google_from_the_page(web, google, opened):
-    web.post("/sync/google")
+    web.post("/sync/sign-in/google")
     assert len(opened) == 1 and opened[0].startswith("https://accounts.google.com/")
     back = google.sign_in(opened[0])
     assert google.asked["redirect_uri"].startswith("http://127.0.0.1:") and google.asked["access_type"] == "offline"
@@ -74,9 +74,9 @@ def test_sign_in_with_google_from_the_page(web, google, opened):
 
 
 def test_the_saved_sign_in_is_encrypted_and_not_in_the_settings_file(signed_in):
-    assert b"refresh-secret" not in google_auth._token_file().read_bytes()
+    assert b"refresh-secret" not in google_auth.account._token_file().read_bytes()
     assert "refresh-secret" not in settings_store.PATH.read_text(encoding="utf-8")
-    assert google_auth._refresh_token() == "refresh-secret"
+    assert google_auth.account._refresh_token() == "refresh-secret"
 
 
 @pytest.mark.parametrize("change,message", [
@@ -85,19 +85,19 @@ def test_the_saved_sign_in_is_encrypted_and_not_in_the_settings_file(signed_in):
     ({"code": "wrong"}, "accept the sign-in"),
 ])
 def test_a_failed_sign_in_changes_nothing(web, google, opened, change, message):
-    web.post("/sync/google")
+    web.post("/sync/sign-in/google")
     r = web.get("/sync/google/done", params={**google.sign_in(opened[0]), **change})
     assert r.status_code == 400 and message in r.text
-    assert not mail_sync.load_settings()["enabled"] and not google_auth._token_file().exists()
+    assert not mail_sync.load_settings()["enabled"] and not google_auth.account._token_file().exists()
 
 
 def test_unticked_gmail_permission_is_explained_and_unticked_calendar_is_accepted(web, google, opened):
     google.scopes = google_auth.READ_MAIL
-    web.post("/sync/google")
+    web.post("/sync/sign-in/google")
     r = web.get("/sync/google/done", params=google.sign_in(opened[-1]))
     assert r.status_code == 400 and "Gmail boxes ticked" in r.text
     google.scopes = f"{google_auth.READ_MAIL} {google_auth.WRITE_DRAFTS}"
-    web.post("/sync/google")
+    web.post("/sync/sign-in/google")
     r = web.get("/sync/google/done", params=google.sign_in(opened[-1]))
     assert r.status_code == 200 and "didn&#39;t allow the calendar" in r.text.replace("didn't", "didn&#39;t")
     assert mail_sync.load_settings()["read_calendar"] is False
@@ -106,8 +106,8 @@ def test_unticked_gmail_permission_is_explained_and_unticked_calendar_is_accepte
 def test_without_registration_the_google_button_is_off(web, monkeypatch):
     monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
     monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
-    assert "Google isn't available yet" in web.get("/settings").text
-    assert "set up in this copy" in web.post("/sync/google").text
+    assert "Google and Microsoft sign-in still has to be set up" in web.get("/settings").text
+    assert "set up in this copy" in web.post("/sync/sign-in/google").text
 
 
 # ---- Reading Gmail and Google Calendar ---------------------------------------------------------------
@@ -204,7 +204,7 @@ def test_google_asks_to_slow_down_or_has_a_hiccup(signed_in):
     with mailbox.open_source() as source:
         assert list(source.sent_since(utcnow() - timedelta(days=1))) == []
     signed_in.answers = [500] * 4
-    with mailbox.open_source() as source, pytest.raises(google_auth.GoogleUnavailable):
+    with mailbox.open_source() as source, pytest.raises(oauth.ServiceUnavailable):
         list(source.sent_since(utcnow() - timedelta(days=1)))
 
 
@@ -216,7 +216,7 @@ def test_expired_access_is_renewed_quietly(signed_in, session):
 
 def test_removed_access_asks_to_sign_in_again_on_every_page(signed_in, session, web):
     signed_in.revoked = True
-    with pytest.raises(google_auth.SignInNeeded):
+    with pytest.raises(oauth.SignInNeeded):
         mail_sync.run_sync(session, mailbox.open_source)
     assert "sign in again" in web.get("/campaigns").text
     assert "Sign in again" in web.get("/settings").text
@@ -227,7 +227,7 @@ def test_removed_access_asks_to_sign_in_again_on_every_page(signed_in, session, 
 
 def test_disconnect_forgets_the_sign_in(signed_in, web):
     web.post("/sync/disconnect")
-    assert signed_in.revoked and not google_auth._token_file().exists()
+    assert signed_in.revoked and not google_auth.account._token_file().exists()
     assert not mail_sync.load_settings()["enabled"]
 
 

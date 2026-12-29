@@ -273,8 +273,8 @@ def test_opening_the_campaign_applies_ended_meetings(client, session, campaign):
 def test_settings_explain_and_save_the_calendar_setting(client):
     mail_sync.save_settings({"enabled": True})
     html = client.get("/settings").text
-    assert 'name="read_calendar" checked' in html and "for meetings with them" in html
-    client.post("/sync/settings", data={"read_reply_text": "on", "lookback_days": "14"})
+    assert 'name="read_calendar" checked' in html and "Meetings with my contacts" in html
+    client.post("/sync/settings", data={"read_reply_text": "on"})
     assert mail_sync.load_settings()["read_calendar"] is False
 
 

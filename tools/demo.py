@@ -26,8 +26,8 @@ from app.services import keys  # noqa: E402
 keys.ENV_FILE = config.ENV_FILE = FOLDER / ".env"
 for name in ("ANTHROPIC_API_KEY", "TYPESAFE_API_KEY"):
     os.environ[name] = "demo-key-not-a-real-one"
-for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"):
-    os.environ.pop(name, None)
+for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "MICROSOFT_CLIENT_ID"):
+    os.environ[name] = "demo"
 
 import uvicorn  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
@@ -38,6 +38,8 @@ from app.models import Contact, Enrollment, Judgment, Meeting, Message, Referral
 from app.services import campaigns, contacts, drafting, email_texts, mail_sync, pipeline  # noqa: E402
 from app.services.contacts import ContactForm  # noqa: E402
 from app.services.drafting import DraftResult  # noqa: E402
+from app.services.mailbox import SIGN_INS  # noqa: E402
+from app.services.oauth import ServiceUnavailable  # noqa: E402
 from app.services.outlook import SentEmail  # noqa: E402
 
 ADDRESS = "alex.martin@studio.example"
@@ -190,6 +192,10 @@ class Mailbox:
         return []
 
 
+def no_sign_in(*_):
+    raise ServiceUnavailable("Signing in is switched off in the demo.")
+
+
 def pretend_to_send(email):
     Mailbox.sent.append(SentEmail(f"demo-{len(Mailbox.sent)}-{email.to}", utcnow(), email.subject, [email.to]))
 
@@ -260,6 +266,8 @@ def main():
         time.sleep = writer_sleep
     mail_sync.save_settings({"enabled": True, "provider": "outlook", "address": ADDRESS, "accounts": [ADDRESS],
                              "last_sync": utcnow().isoformat()})
+    for account in SIGN_INS.values():
+        account.start = no_sign_in
     app = create_app(engine, migrate=False, background=True, mail_source_factory=Mailbox(), draft_writer=Claude(),
                      reply_sorter=Jev(), compose=lambda *a: None, compose_reply=lambda *a: True,
                      open_link=lambda url: None, send_email=pretend_to_send)
