@@ -43,10 +43,10 @@
   </div>
 </header>
 
-{% if not campaign.the_ask %}
+{% if not campaign.the_ask and not campaign.about_me and not campaign.example_emails %}
 <div class="notice">
-  <p><strong>Your brief is still empty.</strong> Claude needs to know who you are and what you ask for.</p>
-  <a class="btn" href="/campaigns/{{ campaign.id }}/settings">Write the brief</a>
+  <p><strong>This campaign has no email yet.</strong> Paste one you wrote, or let Claude write it.</p>
+  <a class="btn" href="/campaigns/{{ campaign.id }}/settings">Add the email</a>
 </div>
 {% endif %}
 

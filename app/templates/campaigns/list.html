@@ -23,7 +23,7 @@
   <li>
     <div>
       <h2><a class="card-link" href="/campaigns/{{ c.id }}">{{ c.name }}</a></h2>
-      <p class="muted camp-ask">{{ c.the_ask or "The brief is still empty." }}</p>
+      <p class="muted camp-ask">{{ c.the_ask }}</p>
     </div>
     <div>
       {% if s.total %}

@@ -8,8 +8,8 @@ from app.services import campaigns as svc
 from app.services import pipeline
 from app.services.campaigns import ValidationError
 
-VALID = {"name": "Coffee chain", "about_me": "Researcher", "the_ask": "30-min call",
-         "language": "English", "follow_up_days": "5", "max_follow_ups": "2",
+VALID = {"name": "Coffee chain", "the_ask": "30-min call",
+         "follow_up_days": "5", "max_follow_ups": "2",
          "model": "claude-sonnet-5-5"}
 
 

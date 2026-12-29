@@ -11,7 +11,8 @@ Received (from a contact):
 Both:
 - any other stage (Replied, Accepted, ...) -> nothing moves; the email is just recorded
 - found late, after a newer email the other way -> recorded only (it can't move anyone backwards)
-- waiting in several campaigns      -> not guessed: listed on the sync page for the user to decide
+- in several campaigns              -> the one whose conversation it continues (see _narrow_down); not guessed
+                                       when that isn't clear: listed on the sync page for the user to decide
 - email older than the campaign membership -> ignored
 """
 import logging
@@ -24,7 +25,7 @@ from datetime import datetime, timedelta
 from sqlmodel import Session, select
 
 from app.models import AiCall, Campaign, Contact, Enrollment, Judgment, MailEvent, Meeting, Message, Stage, utcnow
-from app.services import calendar_sync, contacts as csvc, drafting, jev, pipeline, referrals, reply_sorting, settings_store
+from app.services import calendar_sync, contacts as csvc, drafting, email_texts, jev, pipeline, referrals, reply_sorting, settings_store
 from app.services.contacts import display_name
 from app.services.oauth import SignInNeeded
 from app.services.outlook import MailUnavailable, ReceivedEmail
@@ -290,7 +291,8 @@ def _ask_jev(session: Session, enrollment: Enrollment, subject: str, body: str, 
     names = referrals.candidate_names(body, exclude=[f"{contact.first_name} {contact.last_name}",
                                                      drafting.load_profile()["sender_name"]])
     try:
-        return sorter.sort(body, subject, campaign.the_ask, earlier, candidates, names), None
+        request = campaign.the_ask or email_texts.read(campaign).first[:1500]
+        return sorter.sort(body, subject, request, earlier, candidates, names), None
     except jev.JevError as e:
         return None, f"Jev failed: {e}"
     except Exception as e:  # never let Jev break the sync: the reply simply waits for the user
@@ -416,6 +418,38 @@ def contact_addresses(session: Session) -> set[str]:
     return {c.email for c in session.exec(select(Contact).where(Contact.archived_at.is_(None))) if c.email}
 
 
+def _topic(subject: str | None) -> tuple[str, bool]:
+    """(subject without "Re:", was there a "Re:")."""
+    key = drafting.subject_key(subject)
+    return key.removeprefix("re: "), key.startswith("re: ")
+
+
+def _narrow_down(session: Session, contact: Contact, options: list, subject: str, direction: str) -> tuple[list, bool]:
+    """Which of these campaigns can this email be about? Someone added to a new campaign may still be talking to
+    you about an older one: those emails must not touch the new campaign.
+
+    Returns (options left, continues a conversation of a campaign that isn't among them)."""
+    topic, answer = _topic(subject)
+    answer = answer or direction == "in"
+    rows = session.exec(select(Message).join(Enrollment, Enrollment.id == Message.enrollment_id)
+                        .where(Enrollment.contact_id == contact.id, Message.archived_at.is_(None))).all()
+    talks = {m.enrollment_id for m in rows if m.status in ("sent", "received")}
+    same = {m.enrollment_id for m in rows if topic and m.status in ("sent", "received") and _topic(m.subject)[0] == topic}
+    drafted = {m.enrollment_id for m in rows if topic and m.direction == "out" and m.status in ("draft", "approved")
+               and _topic(m.subject)[0] == topic}
+    for matching in ([same] if answer else [drafted, same]):
+        found = [o for o in options if o[0].id in matching]
+        if found:
+            return found, False
+    if answer:
+        written = [o for o in options if o[0].id in talks or o[0].last_contacted_at]
+        if written:
+            return written, False
+        if same:
+            return [], True
+    return options, False
+
+
 def _process(session: Session, contact: Contact, at: datetime, direction: str, email, report: SyncReport,
              sorter=None) -> None:
     """One email to or from one contact, saved in one go."""
@@ -442,6 +476,10 @@ def _process(session: Session, contact: Contact, at: datetime, direction: str, e
         own = sending.campaign_of(session, contact, email.subject, at)
         if own is not None:  # Coldout sent it, so it knows for which campaign
             waiting, other = [own], []
+    elsewhere = False
+    if waiting or other:
+        possible, elsewhere = _narrow_down(session, contact, waiting + other, email.subject, direction)
+        waiting, other = [o for o in waiting if o in possible], [o for o in other if o in possible]
     if len(waiting) == 1:
         enrollment, stage = waiting[0]
         outcome, record.action = APPLY[direction](
@@ -466,7 +504,8 @@ def _process(session: Session, contact: Contact, at: datetime, direction: str, e
         report.recorded += 1
     else:
         verb = "received" if direction == "in" else "sent"
-        record.action = (f"{verb} before they joined the campaign — ignored" if too_new
+        record.action = ("part of a conversation from another campaign — ignored" if elsewhere
+                         else f"{verb} before they joined the campaign — ignored" if too_new
                          else "not in any active campaign")
         report.skipped_old += bool(too_new)
     session.add(record)

@@ -132,9 +132,26 @@ class Claude:
         if "Write follow-up number" in user:
             return DraftResult("", "Dear [first name] [last name],\n\nI wanted to come back to my last email. Written answers work "
                                "just as well if a call is too much.\n\nKind regards,\nAlex Martin", model, 0, 0)
+        if "wrote the email below" in user:  # an email written to one person, to reuse for many
+            subject, body = self._parts(user)
+            greeting, _, rest = body.partition("\n")
+            word = re.match(r"\W*(\w+)", greeting)
+            return DraftResult(subject, f"{word[1] if word else 'Dear'} [first name] [last name],\n\n"
+                               f"[one sentence on why their work matters here]\n\n{rest.strip()}", model, 0, 0)
+        if "Return the complete email" in user:  # "Rewrite": can't follow the instruction, so the email stays as it is
+            subject, body = self._parts(user.split("\n\nTasks:\n")[0].split("\n\nReturn the complete email")[0])
+            parts = self.fill(model, system, user).parts
+            return DraftResult(subject, re.sub(r"\u27e6(\d+)\u27e7", lambda m: parts.get(int(m[1]), ""), body), model, 0, 0)
         return DraftResult("Re: Interview for a report on coffee",
                            "Dear reader,\n\nThank you for your answer. I am speaking with about 25 people along the chain, "
                            "and no company is named without its consent.\n\nKind regards,\nAlex Martin", model, 0, 0)
+
+    @staticmethod
+    def _parts(prompt):
+        """The subject and the body of the email a prompt ends with."""
+        text = prompt.rsplit("The email:\n", 1)[1].strip()
+        first, _, rest = text.partition("\n")
+        return (first[8:].strip(), rest.strip()) if first.startswith("Subject:") else ("", text)
 
     def fill(self, model, system, user):
         time.sleep(1)
