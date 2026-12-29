@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import update
 from sqlmodel import Session, select
 
-from app.models import AiCall, Contact, Campaign, Enrollment, Message, Outgoing, Stage, utcnow
+from app.models import AiCall, Contact, Campaign, Enrollment, MailEvent, Message, Outgoing, Stage, utcnow
 from app.services import draft_jobs, drafting, mail_sync, mailbox
 from app.services.contacts import display_name
 from app.services.outlook import MailUnavailable, MaybeSent, RefusedEmail
@@ -264,6 +264,16 @@ def busy(engine) -> bool:
 
 # ---- The sender (one thread, so emails never overlap) ---------------------------------------------------
 
+def wrote_back(session: Session, enrollment: Enrollment) -> bool:
+    """Any real email from them since your first one in this campaign, even about another campaign or one Coldout
+    couldn't place. Out-of-office replies don't count. Used before follow-ups nobody looks at."""
+    messages = session.exec(select(Message).where(Message.enrollment_id == enrollment.id)).all()
+    first = min((m.sent_at for m in messages if m.direction == "out" and m.status == "sent" and m.sent_at), default=None)
+    return any(m.direction == "in" for m in messages) or first is None or session.exec(
+        select(MailEvent.id).where(MailEvent.contact_id == enrollment.contact_id, MailEvent.direction == "in",
+                                   MailEvent.status != "auto_reply", MailEvent.mail_at > first)).first() is not None
+
+
 def _problem_with(session: Session, row: Outgoing) -> str | None:
     """Why this approved email shouldn't go out after all."""
     message = session.get(Message, row.message_id)
@@ -276,6 +286,8 @@ def _problem_with(session: Session, row: Outgoing) -> str | None:
         return "They're no longer in this campaign."
     if row.auto and not campaign.auto_follow_up:
         return "Automatic follow-ups were switched off."
+    if row.auto and wrote_back(session, enrollment):
+        return "They wrote to you."
     if (contact.email or "").lower() != row.recipient.lower():
         return "Their email address changed since you approved this."
     news = session.exec(select(Message.id).where(Message.enrollment_id == enrollment.id, Message.direction == "in",

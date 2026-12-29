@@ -4,9 +4,9 @@ from datetime import timedelta
 import pytest
 from sqlmodel import select
 
-from app.models import Enrollment, Message, Outgoing, utcnow
+from app.models import Contact, MailEvent, Message, Outgoing, utcnow
 from app.services import auto_follow_ups, email_texts, mail_sync, pipeline, sending
-from app.services.outlook import OutlookUnavailable, ReceivedEmail, SentEmail
+from app.services.outlook import ReceivedEmail, SentEmail
 from tests.test_mail_sync import add
 from tests.test_sending import ME, Mailer, drain, statuses
 
@@ -117,3 +117,15 @@ def test_never_sends_words_nobody_has_seen(session, campaign, silent, texts):
     assert auto_follow_ups.run(session) == 0 and statuses(session) == []
     session.expire_all()
     assert silent[0].stage_id == pipeline.role_stage(session, campaign.id, "follow_up").id
+
+
+def test_any_email_from_them_counts_even_about_another_campaign(session, campaign, silent):
+    contact = session.get(Contact, silent[0].contact_id)
+    now = utcnow()
+    session.add(MailEvent(external_id="in:<x>|1", contact_id=contact.id, direction="in", status="no_action", mail_at=now,
+                          action="part of a conversation from another campaign"))
+    session.add(MailEvent(external_id="in:<y>|2", contact_id=silent[1].contact_id, direction="in", status="auto_reply",
+                          mail_at=now, action="out of office"))
+    session.commit()
+    assert auto_follow_ups.run(session, now) == 1
+    assert session.exec(select(Outgoing)).one().recipient == "bo@coop.example"

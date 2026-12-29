@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 
 from sqlmodel import Session, select
 
-from app.models import Campaign, Contact, Enrollment, MailEvent, Message, Outgoing, Stage, utcnow
+from app.models import Campaign, Contact, Enrollment, Message, Stage, utcnow
 from app.services import drafting, mail_sync, pipeline, sending
 from app.services.drafting import DraftError
 
@@ -42,23 +42,19 @@ def due(session: Session, campaign: Campaign, now: datetime | None = None) -> li
                Enrollment.archived_at.is_(None), Contact.archived_at.is_(None)).order_by(Enrollment.id)).all()
     return [e for e, contact in rows if contact.email and e.last_contacted_at is not None
             and e.follow_up_count < campaign.max_follow_ups and pipeline.is_overdue(e, campaign, now)
-            and _untouched(session, e, contact)]
+            and _untouched(session, e)]
 
 
-def _untouched(session: Session, enrollment: Enrollment, contact: Contact) -> bool:
+def _untouched(session: Session, enrollment: Enrollment) -> bool:
     """You wrote to them, they never answered, and nothing else is going on with them."""
     if drafting.thread_original_id(session, enrollment) is None:
         return False  # moved by hand: Coldout never saw an email to them
     messages = session.exec(select(Message).where(Message.enrollment_id == enrollment.id)).all()
     last = max(m.sent_at for m in messages if m.direction == "out" and m.status == "sent" and m.sent_at)
-    if any(m.direction == "in" for m in messages):
+    if sending.wrote_back(session, enrollment):
         return False
     # A draft is waiting, or you discarded one since the last email: this one is in your hands.
-    if any(m.status in ("draft", "approved") and (m.archived_at is None or m.created_at > last) for m in messages):
-        return False
-    # A reply Coldout couldn't place, because they're in several campaigns.
-    return session.exec(select(MailEvent.id).where(MailEvent.contact_id == contact.id, MailEvent.direction == "in",
-                                                   MailEvent.status == "needs_review")).first() is None
+    return not any(m.status in ("draft", "approved") and (m.archived_at is None or m.created_at > last) for m in messages)
 
 
 def run(session: Session, now: datetime | None = None) -> int:
