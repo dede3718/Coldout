@@ -296,7 +296,7 @@ def draft_job_status(campaign_id: int, request: Request, session: SessionDep):
             message = f"Stopped after {job.done} draft{'s' if job.done != 1 else ''}: {job.stopped}"
         events = {"toast": (message, "error" if job.stopped else "success"), "contactsChanged": True}
     return render(request, "contacts/_draft_job.html", {
-        "campaign": campaign, "job": job, "can_send": sending.can_send(), "to_review": len(draft_jobs.drafts_to_review(session, campaign_id)),
+        "campaign": campaign, "job": job, "can_send": sending.can_send(campaign), "to_review": len(draft_jobs.drafts_to_review(session, campaign_id)),
     }, headers=hx_events(**events))
 
 

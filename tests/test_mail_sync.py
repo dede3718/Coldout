@@ -23,7 +23,7 @@ class FakeOutlook:
         self.received = list(received)
         self.asked_since = self.asked_since_in = None
 
-    def __call__(self):  # used as the source factory
+    def __call__(self, address=None):  # used as the source factory
         if self.fail:
             raise OutlookUnavailable("Couldn't open classic Outlook.")
         return self
@@ -255,7 +255,7 @@ def test_settings_file_is_written_atomically_and_keeps_other_keys():
     settings_store.PATH.write_text(json.dumps({"other": 1}), encoding="utf-8")
     mail_sync.save_settings({"enabled": True})
     data = json.loads(settings_store.PATH.read_text(encoding="utf-8"))
-    assert data["other"] == 1 and data["outlook_sync"]["enabled"] is True
+    assert data["other"] == 1 and data["mail_accounts"]["accounts"][""]["enabled"] is True
 
 
 def test_local_time_conversion():
@@ -269,7 +269,7 @@ def test_local_time_conversion():
 @pytest.fixture
 def sync_client(engine):
     holder = {"fake": FakeOutlook()}
-    app = create_app(engine, migrate=False, mail_source_factory=lambda: holder["fake"]())
+    app = create_app(engine, migrate=False, mail_source_factory=lambda address=None: holder["fake"]())
     with TestClient(app) as c:
         c.holder = holder
         yield c
@@ -357,7 +357,7 @@ class CountingOutlook(FakeOutlook):
         super().__init__(*a, **kw)
         self.opened = self.closed = self.reads = 0
 
-    def __call__(self):
+    def __call__(self, address=None):
         self.opened += 1
         return self
 

@@ -7,6 +7,7 @@ from urllib.parse import quote, unquote
 from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from jinja2 import pass_context
 
 from app.config import BASE_DIR, MODEL_CHOICES, STAGE_COLORS
 
@@ -63,12 +64,22 @@ def static_url(path: str) -> str:
 
 
 def _sync_settings() -> dict:
-    from app.services.mail_sync import load_settings  # local import keeps web.py light
-    return load_settings()
+    """The default email account, or the one with a problem if there is one."""
+    from app.services.mail_sync import connected, load_settings  # local import keeps web.py light
+    return next((a for a in connected() if a["last_error"]), None) or load_settings()
+
+
+@pass_context
+def _mailbox(context) -> dict:
+    """The mailbox of the campaign this page is about."""
+    from app.services import mailbox
+    campaign = context.get("campaign")
+    return mailbox.for_campaign(campaign) if campaign else mailbox.current()
 
 
 templates.env.globals["static_url"] = static_url
 templates.env.globals["sync_settings"] = _sync_settings
+templates.env.globals["mailbox"] = _mailbox
 templates.env.globals["update_pending"] = update_pending
 templates.env.filters["fromiso"] = lambda value: datetime.fromisoformat(value) if value else None
 templates.env.filters["localtime"] = _localtime

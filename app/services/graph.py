@@ -35,6 +35,7 @@ class GraphSource:
     def __init__(self, address: str):
         self.address = address
         self.last_calendar_read_ok = False
+        self._microsoft = microsoft.of(address)
         self._client = microsoft.http()
         self._cache: dict[str, dict] = {}  # emails never change, so overlapping syncs don't fetch them again
         self._skip: set[str] | None = None
@@ -49,7 +50,7 @@ class GraphSource:
         self.close()
 
     def _get(self, url: str, params: dict | None = None, prefer: str = "") -> dict:
-        return microsoft.request(self._client, "GET", url, headers={"Prefer": prefer} if prefer else None,
+        return self._microsoft.request(self._client, "GET", url, headers={"Prefer": prefer} if prefer else None,
                                  **({"params": params} if params else {}))
 
     def _pages(self, url: str, params: dict, prefer: str = "") -> Iterator[dict]:
@@ -127,12 +128,12 @@ class GraphSource:
 
 # ---- Sending -------------------------------------------------------------------
 
-def _find(client, message_id: str | None) -> dict:
+def _find(account, client, message_id: str | None) -> dict:
     """The email with this Message-ID in your mailbox, or {}."""
     if not message_id:
         return {}
     wanted = message_id.replace("'", "''")
-    found = microsoft.request(client, "GET", f"{GRAPH}/messages", params={
+    found = account.request(client, "GET", f"{GRAPH}/messages", params={
         "$filter": f"internetMessageId eq '{wanted}'", "$select": "id,subject,internetMessageHeaders"}).get("value", [])
     return found[0] if found else {}
 
@@ -140,8 +141,9 @@ def _find(client, message_id: str | None) -> dict:
 def send_email(to: str, subject: str, body: str, address: str, original_id: str | None = None,
                answers_them: bool = False) -> None:
     """Send one approved email. It lands in Sent Items, like one you send yourself."""
+    account = microsoft.of(address)
     with microsoft.http() as client:
-        original = _find(client, original_id)
+        original = _find(account, client, original_id)
         if answers_them and not original:
             raise RefusedEmail("Couldn't find their email in Outlook to answer it.")
         earlier = next((h["value"] for h in original.get("internetMessageHeaders") or []
@@ -149,5 +151,5 @@ def send_email(to: str, subject: str, body: str, address: str, original_id: str 
         # As a complete email (MIME) rather than Microsoft's "reply", so it goes to exactly this one person.
         message = answer_message(address, to, subject, body, original_id if original else None,
                                  original.get("subject") or "", re.sub(r"\s+", " ", earlier))
-        microsoft.request(client, "POST", f"{GRAPH}/sendMail", sending=True, headers={"Content-Type": "text/plain"},
-                          content=base64.b64encode(message.as_bytes()))
+        account.request(client, "POST", f"{GRAPH}/sendMail", sending=True, headers={"Content-Type": "text/plain"},
+                        content=base64.b64encode(message.as_bytes()))

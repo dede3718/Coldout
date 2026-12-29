@@ -47,9 +47,14 @@ def load(section: str, defaults: dict) -> dict:
 
 
 def save(section: str, values: dict, defaults: dict) -> dict:
+    return change(section, lambda current: {**defaults, **current, **values})
+
+
+def change(section: str, edit) -> dict:
+    """Replace a section by edit(what it is now), without anyone else saving in between."""
     with _lock:
         everything = _read_all(keep_damaged=True)
-        current = {**defaults, **everything.get(section, {}), **values}
+        current = edit(everything.get(section, {}))
         everything[section] = current
         PATH.parent.mkdir(parents=True, exist_ok=True)
         tmp = PATH.with_suffix(".tmp")

@@ -129,9 +129,7 @@ def test_follow_up_due_becomes_follow_up_sent_and_nobody_is_lost(tmp_path):
             s.add(e)
             ids.append(e.id)
         s.commit()
-    command.stamp(cfg, "e5f6a7b8c9d1")
-    with engine.begin() as db:
-        db.exec_driver_sql("UPDATE stage SET name = 'Follow-up due' WHERE system_role = 'follow_up'")
+    command.downgrade(cfg, "e5f6a7b8c9d1")
     run_migrations(url)
     with Session(engine) as s:
         assert s.get(Stage, sent).name == "Follow-up sent"

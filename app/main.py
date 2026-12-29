@@ -68,7 +68,6 @@ def create_app(engine: Engine | None = None, migrate: bool = True, background: b
             return campaign_service.rail(session, campaign.id)
     templates.env.globals["rail"] = rail
     templates.env.globals["YOUR_MOVE"] = campaign_service.YOUR_MOVE
-    templates.env.globals["mailbox"] = mailbox.current
     templates.env.globals["gmail_compose_url"] = gmail.compose_url
     app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
     app.include_router(campaigns.router)

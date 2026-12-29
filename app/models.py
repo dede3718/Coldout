@@ -77,6 +77,7 @@ class Campaign(Timestamped, table=True):
     language: str = ""  # emails follow the campaign's own email, or the description
     follow_up_days: int = 5
     max_follow_ups: int = 2
+    send_from: str = ""        # the connected address its emails go out from; "" = the default one (mail_sync.py)
     auto_follow_up: bool = False  # send the follow-ups without asking when there was no reply
     model: str = DEFAULT_MODEL
     # The campaign's own emails, stored in the earlier "example emails" columns: see services/email_texts.py.
@@ -227,6 +228,7 @@ class Meeting(Timestamped, table=True):
     start_at: datetime
     end_at: datetime
     subject: str = ""
+    account: str = ""  # the connected address whose calendar it was last seen in
     status: str = "scheduled"  # done = it took place; cancelled = cancelled in Outlook; gone = removed from the calendar
 
 
