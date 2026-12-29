@@ -14,10 +14,10 @@ from app import config, presence
 from app.config import BASE_DIR, DB_URL
 from app.db import make_engine, run_migrations
 from app.routes import campaigns, contacts, drafts, imports, inbox, review, sync
-from app.services import mail_sync
+from app.services import gmail, mail_sync, mailbox
 from app.services.drafting import ClaudeWriter
 from app.services.reply_sorting import JevSorter
-from app.services.outlook import OutlookComSource, open_compose_window, open_reply_window
+from app.services.outlook import OutlookComSource
 from app.web import render, templates, update_pending
 
 
@@ -29,16 +29,18 @@ def _hostname(host_header: str) -> str:
 
 
 def create_app(engine: Engine | None = None, migrate: bool = True, background: bool | None = None,
-               mail_source_factory=OutlookComSource, draft_writer=None, compose=None, compose_reply=None,
+               mail_source_factory=None, draft_writer=None, compose=None, compose_reply=None,
                reply_sorter=None, open_link=webbrowser.open) -> FastAPI:
     background = migrate if background is None else background  # tests: no background threads
+
+    source_factory = mail_source_factory or mailbox.open_source  # tests pass a fake mailbox
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         if migrate:
             url = _app.state.engine.url.render_as_string(hide_password=False)
             run_migrations(url)
-        stop = (mail_sync.start_background(_app.state.engine, mail_source_factory, sorter=_app.state.reply_sorter)
+        stop = (mail_sync.start_background(_app.state.engine, source_factory, sorter=_app.state.reply_sorter)
                 if background else None)
         yield
         if stop is not None:
@@ -46,13 +48,17 @@ def create_app(engine: Engine | None = None, migrate: bool = True, background: b
 
     app = FastAPI(title="Coldout", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.engine = engine or make_engine(DB_URL)
-    app.state.mail_source_factory = mail_source_factory
+    app.state.mail_source_factory = source_factory
+    app.state.outlook_factory = mail_source_factory or OutlookComSource  # to list the addresses in Outlook
+    app.state.open_link = open_link
     app.state.draft_writer = draft_writer or ClaudeWriter()  # tests pass a fake: no API calls, no cost
-    app.state.compose = compose or open_compose_window       # opens an Outlook compose window
-    app.state.compose_reply = compose_reply or open_reply_window  # opens a follow-up as a reply in Outlook
+    app.state.compose = compose or mailbox.compose                  # opens a filled-in email
+    app.state.compose_reply = compose_reply or mailbox.compose_reply  # opens a follow-up as a reply
     app.state.reply_sorter = reply_sorter or JevSorter()     # tests pass a fake; does nothing without a key
     app.state.run_jobs_inline = not background               # tests: bulk drafting runs without threads
     templates.env.globals["needs_you_count"] = lambda: inbox.needs_you_count(app.state.engine)
+    templates.env.globals["mailbox"] = mailbox.current
+    templates.env.globals["gmail_compose_url"] = gmail.compose_url
     app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
     app.include_router(campaigns.router)
     app.include_router(contacts.router)

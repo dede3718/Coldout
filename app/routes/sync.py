@@ -1,16 +1,16 @@
-"""Outlook sync page: connect, sync now, auto-sync setting, and decisions for ambiguous emails."""
+"""Email account page: which address Coldout works from, and decisions for ambiguous emails."""
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
 from sqlmodel import Session
 
+from app import config
 from app.db import get_session
 from app.models import Campaign, Contact, Enrollment, MailEvent, Stage
-from app.services import mail_sync
+from app.services import google_auth, mail_sync, mailbox
 from app.services.contacts import display_name
-from app.services.outlook import OutlookUnavailable
-from app.web import hx_events, redirect, render
+from app.services.outlook import MailUnavailable
+from app.web import redirect, render
 
 router = APIRouter()
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -35,64 +35,90 @@ def _describe(session: Session, rows: list[MailEvent]) -> list[dict]:
 
 
 @router.get("/sync")
-def sync_page(request: Request, session: SessionDep):
+def sync_page(request: Request, session: SessionDep, choose: bool = False):
+    settings = mail_sync.load_settings()
     return render(request, "sync/page.html", {
-        "nav": "sync", "settings": mail_sync.load_settings(), "running": mail_sync.is_running(),
+        "nav": "sync", "settings": settings, "choosing": choose or not settings["enabled"],
+        "outlook_found": getattr(request.app.state, "outlook_found", []),
+        "google_ready": google_auth.configured(),
         "reviews": _describe(session, mail_sync.pending_reviews(session)),
         "activity": _describe(session, mail_sync.recent_activity(session)),
     })
 
 
-@router.post("/sync/connect")
-def sync_connect(request: Request):
+# ---- Choosing the address Coldout works from ------------------------------------------------------
+
+@router.post("/sync/outlook")
+def find_outlook_addresses(request: Request, session: SessionDep):
+    """Look which addresses classic Outlook has. Only one: use it straight away."""
     try:
-        with request.app.state.mail_source_factory() as source:
-            accounts = source.accounts()
-    except OutlookUnavailable as e:
-        mail_sync.save_settings({"last_error": str(e)})
-        return redirect("/sync", str(e), "error")
-    mail_sync.save_settings({"enabled": True, "accounts": accounts, "last_error": None})
-    who = ", ".join(accounts) if accounts else "your Outlook mailbox"
-    return redirect("/sync", f"Connected to {who}. Click “Sync now” to check your sent emails.")
+        found = mailbox.outlook_addresses(request.app.state.outlook_factory)
+    except MailUnavailable as e:
+        return redirect("/sync?choose=1", str(e), "error")
+    if not found:
+        return redirect("/sync?choose=1", "Classic Outlook has no email account yet. Add yours there first.", "error")
+    request.app.state.outlook_found = found
+    if len(found) > 1:
+        return redirect("/sync?choose=1")
+    return _use(session, "outlook", found[0])
+
+
+@router.post("/sync/outlook/use")
+def use_outlook_address(request: Request, session: SessionDep, address: Annotated[str, Form()]):
+    if address not in getattr(request.app.state, "outlook_found", []):
+        return redirect("/sync?choose=1", "Look for your Outlook addresses first.", "error")
+    return _use(session, "outlook", address)
+
+
+def _use(session: Session, provider: str, address: str):
+    if mailbox.current()["provider"] == "google" and provider != "google":
+        google_auth.forget()  # no longer needed: don't keep access to it
+    mail_sync.use_account(session, provider, address)
+    return redirect("/sync", f"Coldout now works from {address}.")
+
+
+@router.post("/sync/google")
+def sign_in_with_google(request: Request):
+    """Google's page opens in your normal browser, where you're probably signed in already."""
+    try:
+        url = google_auth.start(f"http://127.0.0.1:{request.url.port or config.PORT}/sync/google/done")
+    except MailUnavailable as e:
+        return redirect("/sync?choose=1", str(e), "error")
+    request.app.state.open_link(url)
+    return redirect("/sync?choose=1", "Continue in your browser: Google is asking you to sign in.")
+
+
+@router.get("/sync/google/done")
+def google_signed_in(request: Request, session: SessionDep, state: str = "", code: str = "", error: str = ""):
+    """Google sends your browser here after signing in."""
+    try:
+        address, calendar = google_auth.finish(state, code, error)
+    except MailUnavailable as e:
+        return render(request, "sync/signed_in.html", {"problem": str(e)}, status_code=400)
+    mail_sync.use_account(session, "google", address, read_calendar=calendar)
+    return render(request, "sync/signed_in.html", {"address": address, "calendar": calendar})
 
 
 @router.post("/sync/disconnect")
 def sync_disconnect():
-    mail_sync.save_settings({"enabled": False})
-    return redirect("/sync", "Outlook sync turned off. Nothing was deleted.")
+    mailbox.sign_out()
+    return redirect("/sync", "Disconnected. Your contacts and history are still here.")
 
 
 @router.post("/sync/settings")
-def sync_settings(auto: Annotated[str, Form()] = "", lookback_days: Annotated[str, Form()] = "14",
+def sync_settings(lookback_days: Annotated[str, Form()] = "14",
                   read_reply_text: Annotated[str, Form()] = "", read_calendar: Annotated[str, Form()] = ""):
     days = int(lookback_days) if lookback_days.isdigit() and 1 <= int(lookback_days) <= 90 else 14
-    mail_sync.save_settings({"auto": auto == "on", "lookback_days": days, "read_reply_text": read_reply_text == "on",
-                              "read_calendar": read_calendar == "on"})
-    return redirect("/sync", "Sync settings saved.")
+    mail_sync.save_settings({"lookback_days": days, "read_reply_text": read_reply_text == "on",
+                             "read_calendar": read_calendar == "on"})
+    return redirect("/sync", "Saved.")
 
 
-def _run(request: Request, session: Session) -> tuple[str, str]:
-    settings = mail_sync.load_settings()
-    if not settings["enabled"]:
-        return "Connect Outlook first (Outlook sync page).", "error"
-    try:
-        report = mail_sync.run_sync(session, request.app.state.mail_source_factory,
-                                    sorter=request.app.state.reply_sorter)
-    except RuntimeError as e:
-        return str(e), "error"
-    except OutlookUnavailable as e:
-        return str(e), "error"
-    except Exception as e:  # unexpected Outlook/COM failure: show it, keep the app running
-        return f"The sync failed: {e}", "error"
-    return report.summary(), "success"
-
-
-@router.post("/sync/run")
-def sync_run(request: Request, session: SessionDep):
-    message, kind = _run(request, session)
-    if request.headers.get("hx-request"):
-        return HTMLResponse("", headers=hx_events(toast=(message, kind), contactsChanged=kind == "success"))
-    return redirect("/sync", message, kind)
+@router.post("/sync/nudge", status_code=204)
+def sync_nudge():
+    """The window came back to the front: check for new emails now."""
+    if mail_sync.load_settings()["enabled"]:
+        mail_sync.nudge()
 
 
 @router.post("/sync/review/{event_id}")

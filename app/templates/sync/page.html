@@ -1,37 +1,74 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon %}
-{% block title %}Outlook sync{% endblock %}
+{% block title %}Email account{% endblock %}
 {% block content %}
 <header class="page-head">
   <div>
-    <h1>Outlook sync</h1>
-    <p class="muted">When you email a contact, they move to “Contacted”; when they reply, they move to “Replied”. No dragging needed.</p>
+    <h1>Email account</h1>
+    <p class="muted">The address you write from. Coldout watches it for emails to and from your contacts and moves them along by itself.</p>
   </div>
-  {% if settings.enabled %}
-  <form method="post" action="/sync/run" data-submit-once>
-    <button class="btn btn-primary" {% if running %}disabled{% endif %}>{{ icon('restore', 16) }} {{ "Syncing…" if running else "Sync now" }}</button>
-  </form>
-  {% endif %}
 </header>
 
 <div class="settings-layout">
   <div class="side-col-main">
-    {% if settings.last_error %}
-    <div class="form-alert" role="alert">Last attempt failed: {{ settings.last_error }}</div>
+    {% if settings.last_error and settings.enabled %}
+    <div class="form-alert" role="alert">Coldout couldn't check your email: {{ settings.last_error }}</div>
     {% endif %}
 
-    {% if not settings.enabled %}
-    <section class="panel">
-      <h2 class="panel-title">Connect to Outlook</h2>
-      <p class="muted">Coldout reads your <strong>Sent Items</strong> and <strong>Inbox</strong> through the classic Outlook app on this PC,
-        using the account you're already signed in with. No password, no IT approval.</p>
-      <form method="post" action="/sync/connect" data-submit-once>
-        <button class="btn btn-primary">Connect to Outlook</button>
-      </form>
-      <p class="hint">Outlook may start in the background the first time. If it asks whether to allow access, choose Allow.</p>
+    {% if settings.enabled %}
+    <section class="panel account-panel">
+      <div>
+        <h2 class="panel-title">{{ settings.address or (settings.accounts | join(", ")) or "Your Outlook mailbox" }}</h2>
+        <p class="muted small">{{ "Gmail" if settings.provider == "google" else "Classic Outlook on this PC" }} ·
+          {% if settings.last_error %}not up to date{% elif settings.last_sync %}checked {{ settings.last_sync | fromiso | timeago }}{% else %}checking for the first time…{% endif %}</p>
+        {% if not settings.address and settings.accounts | length > 1 %}
+        <p class="small">Coldout reads all of these mailboxes. Choose one if you only want to work from that address.</p>
+        {% endif %}
+      </div>
+      <div class="account-actions">
+        {% if settings.needs_sign_in %}<form method="post" action="/sync/google"><button class="btn btn-primary">Sign in again</button></form>{% endif %}
+        {% if not choosing %}<a class="btn btn-secondary" href="/sync?choose=1">Change address</a>{% endif %}
+      </div>
     </section>
-    {% else %}
+    {% endif %}
 
+    {% if choosing %}
+    <section class="panel">
+      <h2 class="panel-title">{{ "Which address do you want to switch to?" if settings.enabled else "Which address do you want to work from?" }}</h2>
+      <div class="account-choices">
+        <div class="account-choice">
+          <h3>Google</h3>
+          <p class="muted small">For Gmail and Google Workspace. You sign in on Google's own page; Coldout never sees your password.</p>
+          {% if google_ready %}
+          <form method="post" action="/sync/google" data-submit-once><button class="btn btn-primary">Sign in with Google</button></form>
+          <p class="hint">Google may say it hasn't verified Coldout. Choose Advanced, then “Go to Coldout”.</p>
+          {% else %}
+          <button class="btn btn-secondary" disabled>Sign in with Google</button>
+          <p class="hint">Not available yet: this copy of Coldout still has to be registered with Google.</p>
+          {% endif %}
+        </div>
+        <div class="account-choice">
+          <h3>Outlook</h3>
+          <p class="muted small">For any address in the classic Outlook app on this PC, including work and university accounts. No password needed.</p>
+          {% if outlook_found | length > 1 %}
+          <form method="post" action="/sync/outlook/use" class="account-list">
+            {% for a in outlook_found %}
+            <button class="btn btn-secondary" name="address" value="{{ a }}" {% if settings.enabled and a == settings.address %}disabled{% endif %}>{{ a }}{% if settings.enabled and a == settings.address %} (in use){% endif %}</button>
+            {% endfor %}
+          </form>
+          {% else %}
+          <form method="post" action="/sync/outlook" data-submit-once><button class="btn {{ 'btn-secondary' if google_ready else 'btn-primary' }}">Find my Outlook addresses</button></form>
+          <p class="hint">Outlook may open in the background. If it asks whether to allow access, choose Allow.</p>
+          {% endif %}
+        </div>
+      </div>
+      {% if settings.enabled %}
+      <p class="hint">Your contacts, campaigns and history stay. Coldout then only watches the new address. <a href="/sync">Keep the current one</a></p>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if settings.enabled %}
     {% if reviews %}
     <section class="panel review-panel">
       <h2 class="panel-title">Needs your decision ({{ reviews | length }})</h2>
@@ -71,7 +108,7 @@
         </tbody>
       </table>
       {% else %}
-      <p class="muted small">Nothing yet. Emails to and from your contacts will show up here after a sync.</p>
+      <p class="muted small">Nothing yet. Emails to and from your contacts will show up here.</p>
       {% endif %}
     </section>
     {% endif %}
@@ -80,35 +117,29 @@
   <div class="side-col">
     {% if settings.enabled %}
     <section class="panel">
-      <h2 class="panel-title">Status</h2>
-      <dl class="extra-list">
-        <dt>Mailbox</dt><dd>{{ settings.accounts | join(", ") if settings.accounts else "Default Outlook mailbox" }}</dd>
-        <dt>Last sync</dt><dd>{% if settings.last_sync %}{{ settings.last_sync | fromiso | timeago }}{% else %}never{% endif %}</dd>
-        {% if settings.last_report %}<dt>Result</dt><dd>{{ settings.last_report }}</dd>{% endif %}
-      </dl>
+      <h2 class="panel-title">What Coldout reads</h2>
       <form method="post" action="/sync/settings" class="form compact sync-settings">
-        <label class="radio"><input type="checkbox" name="auto" {% if settings.auto %}checked{% endif %}> Sync automatically every 10 minutes while Coldout is open</label>
         <label class="radio"><input type="checkbox" name="read_reply_text" {% if settings.read_reply_text %}checked{% endif %}> Read the text of replies from my contacts</label>
         <label class="radio"><input type="checkbox" name="read_calendar" {% if settings.read_calendar %}checked{% endif %}> Look in my calendar for meetings with my contacts</label>
         <p class="hint">Needed for Jev to sort replies. Only emails <strong>from people in Coldout</strong> are read,
           and only their new text (quoted earlier emails are cut off). Other emails are never opened.</p>
         <div class="field">
-          <label for="lookback_days">On the first sync, look back (days)</label>
+          <label for="lookback_days">With a new address, look back (days)</label>
           <input id="lookback_days" name="lookback_days" type="number" min="1" max="90" value="{{ settings.lookback_days }}">
         </div>
         <button class="btn btn-small btn-secondary">Save</button>
       </form>
-      <form method="post" action="/sync/disconnect" data-confirm="Turn off Outlook sync? Contacts and history stay as they are." data-confirm-ok="Turn off">
-        <button class="btn btn-small btn-danger-ghost sync-off">Turn off sync</button>
+      <form method="post" action="/sync/disconnect" data-confirm="Disconnect this address? Coldout stops noticing emails and replies. Contacts and history stay." data-confirm-ok="Disconnect">
+        <button class="btn btn-small btn-danger-ghost sync-off">Disconnect</button>
       </form>
     </section>
     {% endif %}
     <section class="panel">
       <h2 class="panel-title">How matching works</h2>
       <ul class="tips-list small muted">
-        <li>Only <strong>Sent Items</strong> and the <strong>Inbox</strong> are read. For your emails: addresses, subject and date.</li>
-        <li>For <strong>replies from your contacts</strong>, their new text is also read and stored (quoted earlier emails cut off), so Jev can sort them. You can switch this off under Status.</li>
-        <li>Emails from people who aren't contacts are never opened: only their sender and date are checked, and nothing is stored.</li>
+        <li>For emails <strong>you send</strong>, Coldout reads the addresses, subject and date.</li>
+        <li>For <strong>replies from your contacts</strong>, their new text is also read and stored (quoted earlier emails cut off), so Jev can sort them. You can switch this off above.</li>
+        <li>Emails from people who aren't contacts are never opened, and nothing about them is stored.</li>
         <li>An email counts when a <strong>To</strong>, <strong>Cc</strong> or sender address exactly matches a contact's email.</li>
         <li>“To contact” → <strong>Contacted</strong>. “Follow-up due” → back to Contacted, +1 follow-up.</li>
         <li>A <strong>reply</strong> from a contact moves them to <strong>Replied</strong> (and stops follow-up reminders).</li>

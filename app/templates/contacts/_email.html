@@ -14,9 +14,10 @@
     <p>You already answered their last email. When they write again, Claude can draft the next reply.</p>
     {% else %}
     <p>{% if stage.system_role == "replied" %}They've replied, so this is a conversation now.{% else %}This contact is in “{{ stage.name }}”.{% endif %}
-      Answer from their email in Outlook, so everything stays in one thread. Coldout will still record what you send.</p>
+      Answer from their email in {{ mailbox().app }}, so everything stays in one thread. Coldout will still record what you send.</p>
     {% endif %}
-    <a class="btn btn-secondary btn-small" href="mailto:{{ contact.email }}">✉ New email in Outlook</a>
+    {% if mailbox().provider == "google" %}<a class="btn btn-secondary btn-small" target="_blank" rel="noopener" href="{{ gmail_compose_url(mailbox().address, contact.email) }}">✉ New email in Gmail</a>
+    {% else %}<a class="btn btn-secondary btn-small" href="mailto:{{ contact.email }}">✉ New email in Outlook</a>{% endif %}
   </div>
   {% elif not has_api_key and not draft %}
   <div class="callout callout-info">
@@ -35,7 +36,7 @@
       <span class="when-busy">Claude is writing… (about 10 s)</span>
     </button>
   </form>
-  {% if mode == "reply" %}<p class="hint">Claude reads their last email and answers it. You then paste the reply into Outlook, so it stays in the same thread.</p>{% endif %}
+  {% if mode == "reply" %}<p class="hint">Claude reads their last email and answers it. You then paste the reply into {{ mailbox().app }}, so it stays in the same thread.</p>{% endif %}
   {% else %}
   <form class="draft-editor" id="draft-form" hx-post="/messages/{{ draft.id }}/save"
         hx-trigger="input delay:700ms, change" hx-target="#draft-save-state" hx-swap="innerHTML" hx-sync="this:replace">
@@ -63,14 +64,14 @@
     {% elif reply_in_thread %}
     <button type="button" class="btn btn-primary" hx-post="/messages/{{ draft.id }}/outlook-reply" hx-include="#draft-form"
             hx-target="#email-section" hx-swap="outerHTML" hx-disabled-elt="this"
-            title="Opens a reply to your last email in classic Outlook, so it stays in the same conversation">
-      <span class="when-idle">↩ Open as reply in Outlook</span><span class="when-busy">Opening Outlook…</span>
+            title="Opens a reply to your last email in {{ mailbox().app }}, so it stays in the same conversation">
+      <span class="when-idle">↩ Open as reply in {{ mailbox().app }}</span><span class="when-busy">Opening {{ mailbox().app }}…</span>
     </button>
     <button type="button" class="btn btn-secondary" data-copy-draft
             data-copied-url="/messages/{{ draft.id }}/copied">Copy text</button>
     {% else %}
     <button type="button" class="btn btn-primary" data-mail-app data-to="{{ contact.email }}"
-            data-used-url="/messages/{{ draft.id }}/opened">✉ Open in Outlook</button>
+            data-used-url="/messages/{{ draft.id }}/opened">✉ Open in {{ mailbox().app }}</button>
     <button type="button" class="btn btn-secondary" data-copy-draft
             data-copied-url="/messages/{{ draft.id }}/copied">Copy text</button>
     {% endif %}
@@ -95,18 +96,19 @@
   </details>
   {% endif %}
   {% if mode == "reply" %}
-  <p class="hint">Coldout never sends anything. Copy the reply, click <strong>Reply</strong> on their email in Outlook and paste it.
-    Once it's in your Sent Items, Outlook sync moves them to “Waiting on them”.</p>
+  <p class="hint">Coldout never sends anything. Copy the reply, click <strong>Reply</strong> on their email in {{ mailbox().app }} and paste it.
+    Once it's sent, they move to “Waiting on them”.</p>
   {% elif reply_in_thread %}
-  <p class="hint">Coldout never sends anything. “Open as reply” opens a reply to your last email to them in classic
-    Outlook, so the follow-up stays in the same conversation with your first email quoted below. Check it and press
+  <p class="hint">Coldout never sends anything. “Open as reply” opens a reply to your last email to them in {{ mailbox().app }},
+    so the follow-up stays in the same conversation. Check it and press
     Send there.</p>
   {% else %}
-  <p class="hint">Coldout never sends anything. “Open in Outlook” fills in a new email in your Outlook for you to
-    check and send; once it's in your Sent Items, Outlook sync moves the contact along.
+  <p class="hint">Coldout never sends anything. “Open in {{ mailbox().app }}” fills in a new email for you to
+    check and send; once it's sent, the contact moves along.
+    {% if mailbox().provider == "outlook" %}
     <button type="button" class="link-btn" hx-post="/messages/{{ draft.id }}/outlook" hx-include="#draft-form"
             hx-target="#email-section" hx-swap="outerHTML" hx-disabled-elt="this">Use classic Outlook instead</button>
-    (keeps formatting and your signature).</p>
+    (keeps formatting and your signature).{% if mailbox().address %} Check that it's sent from {{ mailbox().address }}.{% endif %}{% endif %}</p>
   {% endif %}
   {% endif %}
 

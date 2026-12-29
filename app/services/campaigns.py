@@ -11,7 +11,7 @@ from app.models import (STAGE_KINDS, SYSTEM_ROLES, Campaign, Contact, Enrollment
 # differs between templates. Stages without a role are the user's own and only move by hand.
 ROLE_LABELS = {
     "new": "New contacts land here",
-    "contacted": "Set when Outlook sync sees your first email",
+    "contacted": "Set when Coldout sees your first email",
     "follow_up": "People move here when a follow-up is due",
     "replied": "A new reply you still need to look at",
     "your_turn": "They asked something: your turn to answer",

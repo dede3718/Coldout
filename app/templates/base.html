@@ -14,7 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" defer></script>
   <script src="{{ static_url('app.js') }}" defer></script>
 </head>
-<body>
+<body{% if mailbox().provider == "google" %} data-gmail="{{ mailbox().address }}"{% endif %}{% if sync_settings().enabled %} data-syncing{% endif %}>
   <div class="shell">
     <aside class="sidebar">
       <a class="brand" href="/campaigns">
@@ -33,8 +33,8 @@
           <span class="nav-count" id="needs-you-count" {% if not needing %}hidden{% endif %}>{{ needing }}</span>
         </a>
         <a href="/sync" class="nav-link {% if nav == 'sync' %}active{% endif %}">
-          {{ icon('restore') }}<span>Outlook sync</span>
-          {% if sync_settings().enabled %}<span class="sync-dot" title="Connected"></span>{% endif %}
+          {{ icon('restore') }}<span>Email account</span>
+          {% if sync_settings().enabled %}<span class="sync-dot{% if sync_settings().last_error %} sync-dot-problem{% endif %}" title="{{ 'Not syncing right now' if sync_settings().last_error else 'Connected' }}"></span>{% endif %}
         </a>
         <a href="/settings" class="nav-link {% if nav == 'settings' %}active{% endif %}">
           {{ icon('settings') }}<span>Settings</span>
@@ -52,6 +52,12 @@
       <div class="update-banner" role="status">
         <strong>Coldout has been updated.</strong> Close Coldout and open it again from the Desktop
         shortcut to use the new version. Your data is safe either way.
+      </div>
+      {% endif %}
+      {% if sync_settings().enabled and sync_settings().needs_sign_in and nav != 'sync' %}
+      <div class="update-banner" role="alert">
+        <strong>Coldout can't read {{ mailbox().address }} any more.</strong> New emails and replies won't show up
+        until you <a href="/sync">sign in again</a>.
       </div>
       {% endif %}
       {% set waiting = sync_settings().outbox_waiting if sync_settings().enabled else 0 %}

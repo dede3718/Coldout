@@ -7,7 +7,7 @@ from sqlmodel import Session
 
 from app.db import get_session
 from app.models import Campaign, Company, Contact, Enrollment, Message, Stage, utcnow
-from app.services import draft_jobs, drafting
+from app.services import draft_jobs, drafting, mailbox
 from app.services.contacts import display_name
 from app.services.drafting import DraftError
 from app.web import hx_events, render
@@ -85,7 +85,7 @@ def review_opened(campaign_id: int, message_id: int, request: Request, session: 
     session.add(draft)
     session.commit()
     return _card(request, session, campaign, message_id, {
-        "toast": ("Opened in Outlook. Send it there; Coldout notices once it's sent.", "success")})
+        "toast": (f"Opened in {mailbox.current()['app']}. Send it there; Coldout notices once it's sent.", "success")})
 
 
 @router.post("/campaigns/{campaign_id}/review/{message_id}/outlook-reply")

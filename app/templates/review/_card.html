@@ -40,18 +40,18 @@
         <button type="button" class="btn btn-primary" data-review-open
                 hx-post="/campaigns/{{ campaign.id }}/review/{{ draft.id }}/outlook-reply" hx-include="#review-draft-form"
                 hx-target="#review-card" hx-swap="outerHTML" hx-disabled-elt="this"
-                title="Ctrl+Enter — opens a reply to your last email in classic Outlook">↩ Open as reply &amp; next</button>
+                title="Ctrl+Enter — opens a reply to your last email in {{ mailbox().app }}">↩ Open as reply &amp; next</button>
         {% else %}
         <button type="button" class="btn btn-primary" data-mail-app data-review-open data-form="review-draft-form" data-to="{{ contact.email }}"
                 data-used-url="/campaigns/{{ campaign.id }}/review/{{ draft.id }}/opened" data-target="#review-card"
-                title="Ctrl+Enter">✉ Open in Outlook &amp; next</button>
+                title="Ctrl+Enter">✉ Open in {{ mailbox().app }} &amp; next</button>
         {% endif %}
         <button type="button" class="btn btn-secondary" hx-get="/campaigns/{{ campaign.id }}/review/card?after={{ draft.id }}"
                 hx-target="#review-card" hx-swap="outerHTML">Skip</button>
         <button type="button" class="btn btn-ghost" hx-post="/campaigns/{{ campaign.id }}/review/{{ draft.id }}/discard"
                 hx-target="#review-card" hx-swap="outerHTML"
                 data-confirm="Discard this draft?" data-confirm-ok="Discard">{{ icon('trash', 14) }} Discard</button>
-        <span class="muted small review-keys"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> opens in Outlook</span>
+        <span class="muted small review-keys"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> opens in {{ mailbox().app }}</span>
       </div>
       <details class="regenerate">
         <summary>Rewrite with Claude…</summary>
@@ -76,7 +76,7 @@
   {% else %}
   <div class="empty-state">
     <h2>{% if remaining %}You've reached the end{% else %}No drafts left to review{% endif %}</h2>
-    <p class="muted">{% if remaining %}{{ remaining }} skipped draft{{ "s" if remaining != 1 }} still waiting.{% else %}Everything is in Outlook or discarded. Once you send them, Outlook sync moves people to “Contacted”.{% endif %}</p>
+    <p class="muted">{% if remaining %}{{ remaining }} skipped draft{{ "s" if remaining != 1 }} still waiting.{% else %}Everything is in {{ mailbox().app }} or discarded. Once you send them, people move to “Contacted”.{% endif %}</p>
     {% if remaining %}<a class="btn btn-primary" href="/campaigns/{{ campaign.id }}/review">Go through the skipped ones</a>{% endif %}
     <a class="btn btn-ghost" href="/campaigns/{{ campaign.id }}">Back to the campaign</a>
   </div>

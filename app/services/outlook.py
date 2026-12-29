@@ -133,7 +133,11 @@ def reply_text(body: str | None) -> str:
     return text if len(text) <= REPLY_TEXT_LIMIT else text[:REPLY_TEXT_LIMIT].rstrip() + " …"
 
 
-class OutlookUnavailable(Exception):
+class MailUnavailable(Exception):
+    """The mailbox (Outlook or Gmail) can't be reached; the message is shown to the user."""
+
+
+class OutlookUnavailable(MailUnavailable):
     """Classic Outlook can't be reached; the message is shown to the user."""
 
 
@@ -162,9 +166,13 @@ def _smtp(recipient) -> str:
 
 
 class OutlookComSource:
-    """Talks to classic Outlook. Create and use it inside one thread (COM is per-thread)."""
+    """Talks to classic Outlook. Create and use it inside one thread (COM is per-thread).
 
-    def __init__(self):
+    address: read only this account's mailbox. Empty = every mailbox in Outlook.
+    """
+
+    def __init__(self, address: str = ""):
+        self.address = address.lower()
         try:
             import pythoncom
             import win32com.client
@@ -203,9 +211,13 @@ class OutlookComSource:
         except Exception:
             return []
 
+    def _stores(self):
+        address = getattr(self, "address", "")
+        return [find_account(self._ns, address).DeliveryStore] if address else self._ns.Stores
+
     def _folders(self, kind: int):
         seen = set()
-        for store in self._ns.Stores:
+        for store in self._stores():
             try:
                 folder = store.GetDefaultFolder(kind)
             except Exception:
@@ -341,6 +353,21 @@ def insert_above_signature(existing_html: str, body_html: str) -> str:
     return existing_html[:match.end()] + body_html + existing_html[match.end():]
 
 
+def find_account(namespace, address: str):
+    """The account with this address in classic Outlook."""
+    for account in namespace.Accounts:
+        if (getattr(account, "SmtpAddress", "") or "").strip().lower() == address.lower():
+            return account
+    raise OutlookUnavailable(f"{address} isn't signed in to classic Outlook on this PC any more. "
+                             "Add it there, or choose another address.")
+
+
+def _send_from(mail, namespace, address: str) -> None:
+    """Fill in the From account. A plain "mail.SendUsingAccount = x" is ignored by pywin32, hence Invoke."""
+    account = find_account(namespace, address)
+    mail._oleobj_.Invoke(64209, 0, 8, 0, account._oleobj_)  # 64209 = SendUsingAccount, 8 = property put by reference
+
+
 def _outlook_app():
     """Classic Outlook, with its main window (minimized) so it sends from its Outbox and stays open."""
     import win32com.client
@@ -369,7 +396,8 @@ def find_sent(namespace, message_id: str):
     return None
 
 
-def reply_in_outlook(app, original_message_id: str | None, to: str, subject: str, body: str) -> bool:
+def reply_in_outlook(app, original_message_id: str | None, to: str, subject: str, body: str,
+                     address: str = "") -> bool:
     """Open a reply to your earlier email (same conversation), addressed only to the contact, with the text
     above the quoted thread. Falls back to a new email if the original can't be found. Returns True if threaded.
     Never sends."""
@@ -381,6 +409,8 @@ def reply_in_outlook(app, original_message_id: str | None, to: str, subject: str
     else:
         mail = app.CreateItem(0)  # 0 = olMailItem
         mail.Subject = subject
+    if address:
+        _send_from(mail, app.GetNamespace("MAPI"), address)
     mail.To = to
     mail.Display(False)  # shows the window; Outlook adds the signature and, for a reply, the quoted thread
     mail.HTMLBody = insert_above_signature(mail.HTMLBody, text_to_html(body))
@@ -404,10 +434,12 @@ def _with_outlook(action):
         pythoncom.CoUninitialize()
 
 
-def open_compose_window(to: str, subject: str, body: str) -> None:
+def open_compose_window(to: str, subject: str, body: str, address: str = "") -> None:
     """Open a new, filled-in email in classic Outlook to review and send. Never sends."""
     def compose(app):
         mail = app.CreateItem(0)  # 0 = olMailItem
+        if address:
+            _send_from(mail, app.GetNamespace("MAPI"), address)
         mail.To = to
         mail.Subject = subject
         mail.Display(False)  # shows the window; Outlook adds the default signature here
@@ -415,6 +447,6 @@ def open_compose_window(to: str, subject: str, body: str) -> None:
     _with_outlook(compose)
 
 
-def open_reply_window(original_message_id: str | None, to: str, subject: str, body: str) -> bool:
+def open_reply_window(original_message_id: str | None, to: str, subject: str, body: str, address: str = "") -> bool:
     """Open the follow-up as a reply to your earlier email in classic Outlook. Returns True if threaded."""
-    return _with_outlook(lambda app: reply_in_outlook(app, original_message_id, to, subject, body))
+    return _with_outlook(lambda app: reply_in_outlook(app, original_message_id, to, subject, body, address))

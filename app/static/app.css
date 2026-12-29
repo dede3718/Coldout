@@ -541,3 +541,15 @@ tr.is-ignored .map-header, tr.is-ignored .map-samples { opacity: .45; text-decor
 /* ---- Example-email fidelity slider ---- */
 .fidelity-scale { display: flex; align-items: center; gap: 12px; }
 .fidelity-scale input[type=range] { flex: 1; min-width: 0; height: 28px; accent-color: var(--accent); cursor: pointer; }
+
+/* ---- Email account ---- */
+.sync-dot-problem { background: var(--c-amber); }
+.account-panel { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 20px; }
+.account-panel .panel-title { overflow-wrap: anywhere; margin-bottom: 2px; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.account-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 28px; margin: 14px 0; }
+.account-choice h3 { margin: 0 0 4px; font-size: 1rem; }
+.account-choice form { margin-top: 12px; }
+.account-list { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.account-list .btn { max-width: 100%; overflow-wrap: anywhere; }
+.signed-in { max-width: 460px; margin: 18vh auto 0; padding: 0 20px; text-align: center; }

@@ -21,10 +21,17 @@ async def hold():
     global _pages, _seen_page
     _pages += 1
     _seen_page = True
+    told = mail_sync.news()
     try:
+        yield ": open\n\n"
         while True:
+            for _ in range(5):
+                await asyncio.sleep(1)
+                now = mail_sync.news()
+                for kind in [k for k in now if now[k] != told[k]]:  # new emails, or another address
+                    yield f"event: {kind}\ndata: \n\n"
+                told = now
             yield ": open\n\n"
-            await asyncio.sleep(5)
     finally:
         _pages -= 1
 
@@ -36,7 +43,7 @@ def expect_page() -> None:
 
 
 def busy() -> bool:
-    """Work that must not be cut off: Claude writing drafts, or an Outlook sync."""
+    """Work that must not be cut off: Claude writing drafts, or an email sync."""
     return mail_sync.is_running() or any(job.running for job in list(draft_jobs._jobs.values()))
 
 

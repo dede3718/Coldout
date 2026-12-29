@@ -19,7 +19,17 @@
 
   // ---- Own window (Coldout.pyw) ----------------------------------------------------------
   // Held open while this page is open; when the last one closes, Coldout stops.
-  new EventSource("/presence");
+  const live = new EventSource("/presence");
+  // Coldout checks your email by itself: show what it found, and check again when you come back to the window.
+  live.addEventListener("synced", () => document.body.dispatchEvent(new CustomEvent("contactsChanged")));
+  live.addEventListener("account", () => { if (location.pathname === "/sync") location.href = "/sync"; });
+  const checkEmail = () => {
+    if (document.visibilityState === "visible" && "syncing" in document.body.dataset) {
+      fetch("/sync/nudge", { method: "POST" }).catch(() => { /* Coldout is closing */ });
+    }
+  };
+  window.addEventListener("focus", checkEmail);
+  document.addEventListener("visibilitychange", checkEmail);
   // The window belongs to Edge: send links to websites to the default browser, where you're signed in.
   document.addEventListener("click", (e) => {
     const link = e.target.closest('a[target="_blank"]');
@@ -634,16 +644,21 @@
     btn.dataset.busy = "1";
     const enc = (text) => encodeURIComponent(text.replace(/\r?\n/g, "\r\n"));
     const to = btn.dataset.to.replace(/[?&#%\s]/g, encodeURIComponent);  // keep "@" readable for mail apps
-    const url = `mailto:${to}?subject=${enc(form.elements.subject.value)}`
-      + `&body=${enc(form.elements.body.value)}`;
+    const gmail = document.body.dataset.gmail;  // the Gmail address Coldout works from, if any
+    const url = gmail
+      ? "https://mail.google.com/mail/?" + ["authuser=" + encodeURIComponent(gmail), "view=cm", "fs=1",
+        "to=" + encodeURIComponent(btn.dataset.to), "su=" + enc(form.elements.subject.value),
+        "body=" + enc(form.elements.body.value)].join("&")
+      : `mailto:${to}?subject=${enc(form.elements.subject.value)}&body=${enc(form.elements.body.value)}`;
     const link = Object.assign(document.createElement("a"), { href: url });
+    if (gmail) Object.assign(link, { target: "_blank", rel: "noopener" });
     document.body.appendChild(link);
     link.click();
     link.remove();
     htmx.ajax("POST", btn.dataset.usedUrl, {
       target: btn.dataset.target || "#email-section", swap: "outerHTML", values: Object.fromEntries(new FormData(form)),
     }).finally(() => { delete btn.dataset.busy; }).then(() => {
-      if (url.length > MAILTO_SAFE_LENGTH) toast("This email is long. If the text looks cut off in Outlook, use “Copy text” and paste it instead.", "error");
+      if (!gmail && url.length > MAILTO_SAFE_LENGTH) toast("This email is long. If the text looks cut off in Outlook, use “Copy text” and paste it instead.", "error");
     });
   });
 

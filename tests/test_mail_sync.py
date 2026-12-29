@@ -76,7 +76,7 @@ def test_email_to_waiting_contact_moves_them_to_contacted_dated_when_sent(sessio
     assert e.last_contacted_at == email.sent_at
     change = session.exec(select(StageChange).order_by(StageChange.id.desc())).first()
     assert change.source == "sync"
-    assert pipeline.history(session, e)[0]["by"] == "by Outlook sync"
+    assert pipeline.history(session, e)[0]["by"] == "by email sync"
     assert session.exec(select(Message)).one().subject == "Interview request"
 
 
@@ -279,19 +279,19 @@ def test_sync_page_connect_run_and_review_flow(sync_client, session, campaign):
     csvc.enroll(session, other.id, bo)
     session.commit()
     page = sync_client.get("/sync").text
-    assert "Connect to Outlook" in page and "Sync now" not in page
+    assert "Find my Outlook addresses" in page and "Sync now" not in page
 
-    r = sync_client.post("/sync/connect", follow_redirects=False)
+    r = sync_client.post("/sync/outlook", follow_redirects=False)  # only one address: connected straight away
     assert r.status_code == 303 and mail_sync.load_settings()["enabled"]
     assert "sam@uni.example" in sync_client.get("/sync").text
 
     m1 = mail("ana@coop.example", mid="<a>"); m1.sent_at = after_join(e, 1)
     m2 = mail("bo@coop.example", mid="<b>", subject="Partnership idea"); m2.sent_at = after_join(eb, 1)
     sync_client.holder["fake"].emails = [m1, m2]
-    r = sync_client.post("/sync/run", headers={"hx-request": "true"})
-    events = json.loads(r.headers["hx-trigger"])
-    assert events["toast"]["message"] == "Outlook sync: 1 moved to Contacted, 1 needs your decision."
-    assert events["contactsChanged"]
+    told = mail_sync.news()["synced"]
+    report = mail_sync.run_sync(session, sync_client.holder["fake"])
+    assert report.summary() == "Email sync: 1 moved to Contacted, 1 needs your decision."
+    assert mail_sync.news()["synced"] == told + 1  # open pages refresh
 
     page = sync_client.get("/sync").text
     assert "Needs your decision (1)" in page and "Partnership idea" in page and "moved to Contacted" in page
@@ -306,27 +306,26 @@ def test_sync_page_connect_run_and_review_flow(sync_client, session, campaign):
 
 def test_connect_failure_is_shown(sync_client):
     sync_client.holder["fake"] = FakeOutlook(fail=True)
-    page = sync_client.post("/sync/connect").text
+    page = sync_client.post("/sync/outlook").text
     assert "open classic Outlook" in page and not mail_sync.load_settings()["enabled"]
 
 
-def test_sync_requires_connection_and_campaign_button_appears(sync_client, session, campaign):
-    r = sync_client.post("/sync/run", headers={"hx-request": "true"})
-    assert "Connect Outlook first" in json.loads(r.headers["hx-trigger"])["toast"]["message"]
+def test_there_are_no_sync_buttons(sync_client, session, campaign):
     add(session, campaign, "Ana", "ana@coop.example")
-    assert "Sync Outlook" not in sync_client.get(f"/campaigns/{campaign.id}").text
     mail_sync.save_settings({"enabled": True})
-    assert "Sync Outlook" in sync_client.get(f"/campaigns/{campaign.id}").text
+    for page in ("/sync", f"/campaigns/{campaign.id}"):
+        html = sync_client.get(page).text
+        assert "Sync now" not in html and "Sync Outlook" not in html and "/sync/run" not in html
 
 
 def test_settings_and_disconnect(sync_client):
     mail_sync.save_settings({"enabled": True})
     sync_client.post("/sync/settings", data={"lookback_days": "30"})
     s = mail_sync.load_settings()
-    assert s["auto"] is False and s["lookback_days"] == 30
-    sync_client.post("/sync/settings", data={"auto": "on", "lookback_days": "999"})
+    assert s["lookback_days"] == 30
+    sync_client.post("/sync/settings", data={"lookback_days": "999"})
     s = mail_sync.load_settings()
-    assert s["auto"] is True and s["lookback_days"] == 14
+    assert s["lookback_days"] == 14
     sync_client.post("/sync/disconnect")
     assert mail_sync.load_settings()["enabled"] is False
 
@@ -374,7 +373,7 @@ def test_background_keeps_outlook_open_and_auto_syncs(engine, monkeypatch):
     import time as _time
     monkeypatch.setattr(mail_sync, "AUTO_INTERVAL", timedelta(0))
     fake = CountingOutlook()
-    mail_sync.save_settings({"enabled": True, "auto": True})
+    mail_sync.save_settings({"enabled": True})
     stop = mail_sync.start_background(engine, fake, check_every=0.05, first_check=0.01)
     try:
         deadline = _time.time() + 3
