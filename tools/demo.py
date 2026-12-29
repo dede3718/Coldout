@@ -16,6 +16,8 @@ from datetime import timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+for module in ("win32com", "win32com.client", "pythoncom"):
+    sys.modules[module] = None  # the demo can never reach the real Outlook
 FOLDER = Path(tempfile.mkdtemp(prefix="coldout-demo-"))
 PORT = 8431
 for part in ("app", "migrations"):  # its own copy of the code, so changes made meanwhile don't show up half-finished
