@@ -1,185 +1,153 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, field_error %}
+{% from "_macros.html" import icon, field_error, marked_box %}
 {% block title %}{{ campaign.name if campaign else "New campaign" }}{% endblock %}
-{% block content %}
-{% if campaign %}
-  {% include "campaigns/_header.html" %}
-{% else %}
-  <header class="page-head">
-    <div>
-      <a class="crumb" href="/campaigns">{{ icon('arrow-left', 14) }} Campaigns</a>
-      <h1>New campaign</h1>
-      <p class="muted">This is all Coldout needs. You can change it later.</p>
-    </div>
-  </header>
-{% endif %}
-
-<div class="settings-layout">
-  <form method="post" class="panel form" id="campaign-form" data-submit-once data-warn-unsaved{% if form.errors %} data-dirty="1"{% endif %}
-        action="{{ '/campaigns/%d/settings' % campaign.id if campaign else '/campaigns' }}" novalidate>
-    <button type="submit" hidden></button>{# Enter in a field saves: browsers press the first button of a form #}
-    {% if form.errors %}<div class="form-alert" role="alert">Please fix the highlighted fields.</div>{% endif %}
-
-    <div class="field">
-      <label for="name">Campaign name</label>
-      <input id="name" name="name" value="{{ form.name }}" maxlength="120" required
-             placeholder="e.g. Coffee value chain — research interviews"
-             {% if form.errors.name %}aria-invalid="true" aria-describedby="name-error"{% endif %}
-             {% if not campaign %}autofocus{% endif %}>
-      {{ field_error(form, 'name') }}
-    </div>
-
-    <fieldset class="fieldset">
-      <legend>Your brief</legend>
+{% macro brief(rows) %}
+      <div class="field">
+        <label for="name">Campaign name</label>
+        <input id="name" name="name" value="{{ form.name }}" maxlength="120" required placeholder="Coffee roasters, spring"
+               {% if form.errors.name %}aria-invalid="true" aria-describedby="name-error"{% endif %} {% if not campaign %}autofocus{% endif %}>
+        {{ field_error(form, 'name') }}
+      </div>
       <div class="field">
         <label for="about_me">Who you are</label>
-        <textarea id="about_me" name="about_me" rows="2"
-                  placeholder="e.g. Researcher, writing a report on…">{{ form.about_me }}</textarea>
+        <textarea id="about_me" name="about_me" rows="{{ rows[0] }}"
+                  placeholder="Researcher, writing a report on the coffee value chain">{{ form.about_me }}</textarea>
       </div>
       <div class="field">
         <label for="the_ask">What you ask for, and why them</label>
-        <textarea id="the_ask" name="the_ask" rows="4"
-                  placeholder="e.g. A 30-minute video interview about how you source green coffee. Their experience is central to the research, and they receive the final report.">{{ form.the_ask }}</textarea>
+        <textarea id="the_ask" name="the_ask" rows="{{ rows[1] }}"
+                  placeholder="A 30-minute video interview about how you buy green coffee. You receive the final report.">{{ form.the_ask }}</textarea>
       </div>
       <div class="field">
         <label for="language">Email language</label>
         <input id="language" name="language" value="{{ form.language }}" list="languages">
         <datalist id="languages"><option>English</option><option>French</option><option>German</option><option>Italian</option></datalist>
       </div>
-    </fieldset>
-
-    {% if campaign %}
-    <fieldset class="fieldset">
-      <legend>Your emails</legend>
-      <p class="hint">Everyone gets these words. Only the [brackets] change: Coldout fills in details like [first name],
-        [last name], [company], [role] or any column you imported. For something personal, say what you want, such as
-        [one sentence on why their work matters here], and Claude writes just that part.</p>
+{% endmacro %}
+{% block content %}
+{% if not campaign %}
+<header class="page-head"><h1>New campaign</h1></header>
+<div class="narrow">
+  <form method="post" class="form" id="campaign-form" data-submit-once data-warn-unsaved{% if form.errors %} data-dirty="1"{% endif %} action="/campaigns" novalidate>
+    <button type="submit" hidden></button>{# Enter in a field saves: browsers press the first button of a form #}
+    {% if form.errors %}<div class="form-alert" role="alert">Please fix the highlighted fields.</div>{% endif %}
+    {{ brief((2, 4)) }}
+  </form>
+  <h2 id="stages-title">Stages</h2>
+  {% if form.errors.template %}<p class="field-error">{{ form.errors.template }}</p>{% endif %}
+  <div class="template-list" role="radiogroup" aria-labelledby="stages-title">
+    {% for t in templates %}
+    <div class="template-option">
+      <label class="template-card">
+            <input type="radio" name="template" value="{{ t.key }}" form="campaign-form"
+                   {% if t.key == chosen_template %}checked{% endif %}>
+        <span><strong>{{ t.name }}</strong>
+          <span class="muted">{% for st in t.stages %}{{ st.name }}{{ ", " if not loop.last }}{% endfor %}</span></span>
+      </label>
+      {% if t.saved_id %}
+      <form method="post" action="/templates/{{ t.saved_id }}/delete"
+            data-confirm="Delete the template “{{ t.name }}”? Campaigns already made from it keep their stages." data-confirm-ok="Delete">
+        <button class="icon-btn" aria-label="Delete template {{ t.name }}" title="Delete template">{{ icon('trash', 16) }}</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit" form="campaign-form">Create campaign</button>
+    <a class="btn btn-ghost" href="/campaigns">Cancel</a>
+  </div>
+</div>
+{% else %}
+<header class="page-head"><h1>Brief and emails</h1></header>
+<form method="post" class="form" id="campaign-form" data-submit-once data-warn-unsaved{% if form.errors %} data-dirty="1"{% endif %} action="/campaigns/{{ campaign.id }}/settings" novalidate>
+  <button type="submit" hidden></button>{# Enter in a field saves: browsers press the first button of a form #}
+  {% if form.errors %}<div class="form-alert" role="alert">Please fix the highlighted fields.</div>{% endif %}
+  <div class="brief-cols">
+    <section>
+      <h2>Your brief</h2>
+      {{ brief((4, 7)) }}
+      <details class="fold" {% if form.errors.follow_up_days or form.errors.max_follow_ups or form.errors.model or form.errors.booking_link %}open{% endif %}>
+        <summary>More options</summary>
+        <div class="field-row">
+          <div class="field">
+            <label for="follow_up_days">Follow up after (days)</label>
+            <input id="follow_up_days" name="follow_up_days" type="number" min="1" max="60" value="{{ form.follow_up_days }}" {% if form.errors.follow_up_days %}aria-invalid="true" aria-describedby="follow_up_days-error"{% endif %}>
+            {{ field_error(form, 'follow_up_days') }}
+          </div>
+          <div class="field">
+            <label for="max_follow_ups">Follow-ups at most</label>
+            <input id="max_follow_ups" name="max_follow_ups" type="number" min="0" max="5" value="{{ form.max_follow_ups }}" {% if form.errors.max_follow_ups %}aria-invalid="true" aria-describedby="max_follow_ups-error"{% endif %}>
+            {{ field_error(form, 'max_follow_ups') }}
+          </div>
+        </div>
+        <div class="field">
+          <label for="booking_link">Booking link</label>
+          <input id="booking_link" name="booking_link" type="url" value="{{ form.booking_link }}" maxlength="300" placeholder="https://" {% if form.errors.booking_link %}aria-invalid="true" aria-describedby="booking_link-error"{% endif %}>
+          <p class="hint">Offered in replies once someone agrees.</p>
+          {{ field_error(form, 'booking_link') }}
+        </div>
+        <div class="field">
+          <label for="model">Claude model</label>
+          <select id="model" name="model">
+            {% for value, label in MODEL_CHOICES %}
+            <option value="{{ value }}" {% if value == form.model %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          {{ field_error(form, 'model') }}
+        </div>
+      </details>
+    </section>
+    <section>
+      <h2>Your emails</h2>
+      <p class="section-note">Everyone gets these words. Only the <mark>[brackets]</mark> change. Coldout fills in [first name], [last name],
+        [company], [role] and any column you imported. For something personal, describe it, such as
+        [one sentence on why their work matters here], and Claude writes that part.</p>
       {% if not form.first_email or not form.follow_ups %}
-      <div class="write-emails">
-        <button class="btn btn-secondary" type="submit" formaction="/campaigns/{{ campaign.id }}/write-emails">{{ icon('sparkle', 16) }} Write the empty ones for me</button>
-        <p class="hint">Claude writes them from your brief, once. If you leave them empty, that happens with your first draft.
-          {% if has_samples %}The example emails you gave earlier are kept, and Claude uses them for the style.{% endif %}</p>
+      <div class="notice">
+        <p>Claude can write the empty ones from your brief.{% if has_samples %} It uses the example emails you gave earlier for the style.{% endif %}</p>
+        <button class="btn" type="submit" formaction="/campaigns/{{ campaign.id }}/write-emails">Write the empty ones for me</button>
       </div>
       {% endif %}
       <div class="field">
         <label for="subject">Subject</label>
-        <input id="subject" name="subject" value="{{ form.subject }}" maxlength="300" autocomplete="off"
-               {% if form.errors.subject %}aria-invalid="true"{% endif %}>
+        <input id="subject" name="subject" value="{{ form.subject }}" maxlength="300" autocomplete="off" {% if form.errors.subject %}aria-invalid="true" aria-describedby="subject-error"{% endif %}>
         {% if form.first_email and not form.subject %}<p class="hint">While this is empty, Claude writes a different subject for each person.</p>{% endif %}
         {{ field_error(form, 'subject') }}
       </div>
       <div class="field">
         <label for="first_email">First email</label>
-        <textarea id="first_email" name="first_email" rows="12" maxlength="8000"
-                  placeholder="Dear [first name],&#10;&#10;…"
-                  {% if form.errors.first_email %}aria-invalid="true"{% endif %}>{{ form.first_email }}</textarea>
+        {{ marked_box("first_email", "first_email", form.first_email, 14, attrs='maxlength="8000" placeholder="Dear [first name],"' ~ (' aria-invalid="true"' if form.errors.first_email else '')) }}
         {{ field_error(form, 'first_email') }}
       </div>
       <div class="field">
         <label for="follow_ups">Follow-ups</label>
-        <textarea id="follow_ups" name="follow_ups" rows="9" maxlength="8000"
-                  {% if form.errors.follow_ups %}aria-invalid="true"{% endif %}>{{ form.follow_ups }}</textarea>
+        {{ marked_box("follow_ups", "follow_ups", form.follow_ups, 10, attrs='maxlength="8000"' ~ (' aria-invalid="true"' if form.errors.follow_ups else '')) }}
         <p class="hint">Sent as a reply to your first email. Put a line of dashes (---) between the first follow-up and the second.</p>
         {{ field_error(form, 'follow_ups') }}
       </div>
-      <div class="field">
-        <label for="booking_link">Booking link <span class="label-hint">(optional)</span></label>
-        <input id="booking_link" name="booking_link" type="url" value="{{ form.booking_link }}" maxlength="300"
-               placeholder="https://outlook.office.com/bookwithme/…" {% if form.errors.booking_link %}aria-invalid="true"{% endif %}>
-        <p class="hint">Offered in replies once someone agrees.</p>
-        {{ field_error(form, 'booking_link') }}
-      </div>
-    </fieldset>
-
-    <details class="more-options" {% if form.errors.follow_up_days or form.errors.max_follow_ups or form.errors.model %}open{% endif %}>
-      <summary>More options</summary>
-      <div class="field-row">
-        <div class="field">
-          <label for="follow_up_days">Follow up after (days)</label>
-          <input id="follow_up_days" name="follow_up_days" type="number" min="1" max="60" value="{{ form.follow_up_days }}"
-                 {% if form.errors.follow_up_days %}aria-invalid="true"{% endif %}>
-          {{ field_error(form, 'follow_up_days') }}
-        </div>
-        <div class="field">
-          <label for="max_follow_ups">Max follow-ups</label>
-          <input id="max_follow_ups" name="max_follow_ups" type="number" min="0" max="5" value="{{ form.max_follow_ups }}"
-                 {% if form.errors.max_follow_ups %}aria-invalid="true"{% endif %}>
-          {{ field_error(form, 'max_follow_ups') }}
-        </div>
-      </div>
-      <div class="field">
-        <label for="model">Drafting model</label>
-        <select id="model" name="model">
-          {% for value, label in MODEL_CHOICES %}
-          <option value="{{ value }}" {% if value == form.model %}selected{% endif %}>{{ label }}</option>
-          {% endfor %}
-        </select>
-        {{ field_error(form, 'model') }}
-        {% if ai_cost and ai_cost[0] %}<p class="hint">Spent on Claude in this campaign so far: <strong>${{ "%.2f" | format(ai_cost[0]) }}</strong>
-          ({{ ai_cost[1] }} draft{{ "s" if ai_cost[1] != 1 }}).</p>{% endif %}
-      </div>
-    </details>
-    {% endif %}
-
-    <div class="form-actions">
-      <button class="btn btn-primary" type="submit">{{ "Save changes" if campaign else "Create campaign" }}</button>
-      <a class="btn btn-ghost" href="{{ '/campaigns/%d' % campaign.id if campaign else '/campaigns' }}">Cancel</a>
-    </div>
-  </form>
-
-  {% if not campaign %}
-  <div class="side-col template-col">
-    <section class="panel">
-      <h2 class="panel-title">Pipeline</h2>
-      <p class="muted small">The stages your contacts move through. You can rename, add or remove stages later.</p>
-      {% if form.errors.template %}<p class="field-error">{{ form.errors.template }}</p>{% endif %}
-      <div class="template-list" role="radiogroup" aria-label="Pipeline template">
-        {% for t in templates %}
-        <div class="template-option">
-          <label class="template-card">
-            <input type="radio" name="template" value="{{ t.key }}" form="campaign-form"
-                   {% if t.key == chosen_template %}checked{% endif %}>
-            <span class="template-body">
-              <strong>{{ t.name }}</strong>
-              <span class="muted small">{{ t.description }}</span>
-              <span class="template-stages">
-                {% for st in t.stages %}<span class="template-stage" {% if st.role %}title="Automated"{% endif %}><span class="dot c-{{ st.color }}"></span>{{ st.name }}</span>{% endfor %}
-              </span>
-            </span>
-          </label>
-          {% if t.saved_id %}
-          <form method="post" action="/templates/{{ t.saved_id }}/delete" class="template-delete"
-                data-confirm="Delete the template “{{ t.name }}”? Campaigns already made from it keep their stages."
-                data-confirm-ok="Delete">
-            <button class="icon-btn" aria-label="Delete template {{ t.name }}">{{ icon('trash', 14) }}</button>
-          </form>
-          {% endif %}
-        </div>
-        {% endfor %}
-      </div>
     </section>
   </div>
-  {% endif %}
-
-  {% if campaign %}
-  <div class="side-col">
-    <section class="panel">
-      <h2 class="panel-title">Pipeline stages</h2>
-      <p class="muted small">Drag to reorder. Click a name to rename it. {{ icon('lock', 12) }} stages are used by the automation and can't be deleted.</p>
-      {% include "campaigns/_stages.html" %}
-    </section>
-
-    {% if not campaign.archived_at %}
-    <section class="panel danger-zone">
-      <h2 class="panel-title">Archive campaign</h2>
-      <p class="muted small">Hides it from your list. Nothing is deleted; you can restore it any time.</p>
-      <form method="post" action="/campaigns/{{ campaign.id }}/archive"
-            data-confirm="Archive “{{ campaign.name }}”? You can restore it later from Archived." data-confirm-ok="Archive">
-        <button class="btn btn-danger-ghost">{{ icon('archive', 16) }} Archive</button>
-      </form>
-    </section>
-    {% endif %}
+  <div class="form-actions save-bar">
+    <button class="btn btn-primary" type="submit">Save changes</button>
   </div>
+</form>
+<div class="narrow after-form">
+  <details class="fold">
+    <summary>Stages</summary>
+    <p class="section-note">Drag to reorder, click a name to rename it. Coldout moves people into the locked stages by itself, so those can't be deleted.</p>
+    {% include "campaigns/_stages.html" %}
+  </details>
+  {% if not campaign.archived_at %}
+  <details class="fold">
+    <summary>Archive this campaign</summary>
+    <p class="section-note">It leaves your list. Nothing is deleted, and you can restore it any time.</p>
+    <form method="post" action="/campaigns/{{ campaign.id }}/archive"
+          data-confirm="Archive “{{ campaign.name }}”? You can restore it later from Archived." data-confirm-ok="Archive">
+      <button class="btn">Archive campaign</button>
+    </form>
+  </details>
   {% endif %}
 </div>
+{% endif %}
 {% endblock %}

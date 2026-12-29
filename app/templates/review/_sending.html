@@ -1,0 +1,46 @@
+{# Approved emails: waiting for Send, on their way, or in need of an answer. #}
+{% macro emails(n) %}{{ n }} email{{ "s" if n != 1 }}{% endmacro %}
+{% macro post(path, label, kind="") %}<button type="button" class="btn {{ kind }}" hx-post="/campaigns/{{ campaign.id }}/{{ path }}" hx-target="#sending-bar" hx-swap="outerHTML" hx-disabled-elt="this">{{ label }}</button>{% endmacro %}
+<div id="sending-bar" hx-get="/campaigns/{{ campaign.id }}/sending" hx-swap="outerHTML" hx-disinherit="*"
+     hx-trigger="{{ 'every 1s' if outgoing.active else 'sendingChanged from:body' }}">
+  {% if outgoing.active %}
+  <div class="strip" role="status">
+    {% if outgoing.seconds %}
+    <span>Sending <strong>{{ emails(outgoing.scheduled) }}</strong> from {{ sender }} in {{ outgoing.seconds }} s</span>
+    {{ post("send/stop", "Undo", "btn-primary") }}
+    {% else %}
+    <span><strong>{{ outgoing.sent }} of {{ outgoing.total }}</strong> sent from {{ sender }}. You can keep working.</span>
+    {{ post("send/stop", "Stop") }}
+    {% endif %}
+  </div>
+  {% elif outgoing.approved %}
+  <div class="strip" role="status">
+    <details class="outgoing-list">
+      <summary><strong>{{ emails(outgoing.approved) }}</strong> ready to send{% if to_review and on_review %}, {{ to_review }} left to review{% endif %}</summary>
+      <ul>
+        {% for row, name, message in outgoing.waiting %}
+        <li><span><strong>{{ name }}</strong> <span class="muted">{{ message.subject }}</span></span>
+          {{ post("outgoing/" ~ row.id ~ "/take-back", "Take back", "btn-ghost") }}</li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% if outgoing.error %}<span class="draft-problem">{{ outgoing.error }}</span>{% endif %}
+    {{ post("send", "Send " ~ emails(outgoing.approved), "" if to_review else "btn-primary") }}
+  </div>
+  {% elif outgoing.sent and on_review %}
+  <div class="strip" role="status"><span><strong>{{ emails(outgoing.sent) }} sent.</strong> People move to “Contacted” by themselves.</span></div>
+  {% endif %}
+  {% for row, name in outgoing.problems %}
+  <div class="notice" role="alert">
+    <p><strong>{{ name }}: {{ "was this email sent?" if row.status == "unsure" else "not sent" }}</strong> {{ row.error }}</p>
+    <div class="actions">
+      {% if row.status == "unsure" %}
+      {{ post("outgoing/" ~ row.id ~ "/was-sent", "It's in my Sent folder") }}
+      {{ post("outgoing/" ~ row.id ~ "/not-sent", "It wasn't sent") }}
+      {% else %}
+      {{ post("outgoing/" ~ row.id ~ "/take-back", "Make it a draft again") }}
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>

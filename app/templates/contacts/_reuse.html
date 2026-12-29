@@ -2,17 +2,16 @@
 {# Side panel: add people you already have to this campaign. Not a <form>: nothing here is "unsaved". #}
 <div class="drawer-inner">
   <header class="drawer-head">
-    <div class="avatar avatar-new">{{ icon('users', 18) }}</div>
     <div class="drawer-title">
       <h2>Add from another campaign</h2>
       <p class="muted">to {{ campaign.name }}</p>
     </div>
-    <button type="button" class="icon-btn icon-btn-plain" data-drawer-close aria-label="Close panel">✕</button>
+    <button type="button" class="icon-btn" data-drawer-close aria-label="Close panel" title="Close">{{ icon('close') }}</button>
   </header>
   <div class="drawer-scroll">
     <section class="drawer-section">
       {% if source %}
-      <label for="reuse-source" class="section-title">Take people from</label>
+      <label for="reuse-source" >Take people from</label>
       <select id="reuse-source" name="source" hx-get="/campaigns/{{ campaign.id }}/contacts/reuse"
               hx-trigger="change" hx-target="#drawer-body" hx-swap="innerHTML">
         {% for s in sources %}
@@ -26,12 +25,12 @@
         <li><label>
           <input type="checkbox" name="ids" value="{{ r.contact.id }}">
           <span><span class="cell-main">{{ r.name }}</span>
-            <span class="cell-sub">{{ r.company.name if r.company else (r.contact.email or "No email") }}{% if r.contact.id in contacted %} · already contacted{% endif %}</span></span>
-          {% if r.stage %}<span class="stage-pill"><span class="dot c-{{ r.stage.color }}"></span>{{ r.stage.name }}</span>{% endif %}
+            <span class="cell-sub">{{ r.company.name if r.company else (r.contact.email or "No email") }}{% if r.contact.id in contacted %} (already contacted){% endif %}</span></span>
+          {% if r.stage %}<span class="muted">{{ r.stage.name }}</span>{% endif %}
         </label></li>
         {% endfor %}
       </ul>
-      <div class="form-actions sticky-actions">
+      <div class="form-actions save-bar">
         <button type="button" class="btn btn-primary" data-pick-add disabled hx-swap="none"
                 hx-post="/campaigns/{{ campaign.id }}/contacts/reuse" hx-include="#pick-people">Add</button>
         <button type="button" class="btn btn-ghost" data-drawer-close>Cancel</button>

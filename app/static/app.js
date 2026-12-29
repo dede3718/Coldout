@@ -5,19 +5,30 @@
   "use strict";
 
   // ---- Theme ----------------------------------------------------------------------------
-  function currentTheme() {
-    const set = document.documentElement.dataset.theme;
-    if (set) return set;
-    return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  }
-  document.addEventListener("click", (e) => {
-    if (!e.target.closest("[data-theme-toggle]")) return;
-    const next = currentTheme() === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem("coldout-theme", next); } catch (_) { /* storage unavailable */ }
+  // Settings > Appearance. No value = follow Windows. base.html applies it before the first paint.
+  document.querySelectorAll("[data-theme-choice]").forEach((radio) => {
+    radio.checked = radio.value === (document.documentElement.dataset.theme || "");
+    radio.addEventListener("change", () => {
+      if (radio.value) document.documentElement.dataset.theme = radio.value;
+      else delete document.documentElement.dataset.theme;
+      try { radio.value ? localStorage.setItem("coldout-theme", radio.value) : localStorage.removeItem("coldout-theme"); }
+      catch (_) { /* storage unavailable */ }
+    });
   });
 
   // ---- Own window (Coldout.pyw) ----------------------------------------------------------
+  // Coldout checks your email by itself: show what it found, and check again when you come back to the window.
+  // (The page listens to /presence in base.html, which passes these events on.)
+  window.addEventListener("coldout:synced", () => document.body.dispatchEvent(new CustomEvent("contactsChanged")));
+  window.addEventListener("coldout:account", () => { if (location.pathname === "/settings" && !isDirty()) location.href = "/settings"; });
+  const checkEmail = () => {
+    if (document.visibilityState === "visible" && "syncing" in document.body.dataset) {
+      fetch("/sync/nudge", { method: "POST" }).catch(() => { /* Coldout is closing */ });
+    }
+  };
+  window.addEventListener("focus", checkEmail);
+  document.addEventListener("visibilitychange", checkEmail);
+
   // The window belongs to Edge: send links to websites to the default browser, where you're signed in.
   document.addEventListener("click", (e) => {
     const link = e.target.closest('a[target="_blank"]');
@@ -110,7 +121,7 @@
   // ---- Unsaved changes guard ------------------------------------------------------------
   // Each form[data-warn-unsaved] gets data-dirty once edited; a fresh form from the server is clean.
   const isDirty = (root = document) => !!root.querySelector("form[data-warn-unsaved][data-dirty]");
-  const markDirty = (e) => { const f = e.target.closest("form[data-warn-unsaved]"); if (f) f.dataset.dirty = "1"; };
+  const markDirty = (e) => { const f = e.target.form || e.target.closest("form"); if (f?.matches("[data-warn-unsaved]")) f.dataset.dirty = "1"; };
   document.addEventListener("input", markDirty);
   document.addEventListener("change", markDirty);
   document.addEventListener("submit", (e) => { delete e.target.dataset.dirty; });
@@ -128,7 +139,7 @@
   document.addEventListener("click", async (e) => {
     const link = e.target.closest("a[href]");
     if (!link || link.target === "_blank" || link.href.startsWith("mailto:") || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    if (link.matches("[data-stage-tab], [data-stage-tab-link]")) return;  // stays on the page
+    if (filters() && link.matches("[data-stage-tab], [data-stage-tab-link]")) return;  // stays on the page
     if (!isDirty()) return;
     e.preventDefault();
     if (await confirmDiscard()) {
@@ -165,14 +176,14 @@
   function markSelected() {
     document.querySelectorAll(".is-selected").forEach((el) => el.classList.remove("is-selected"));
     if (!selectedUrl || !drawerOpen()) return;
-    document.querySelectorAll(`tr[hx-get="${selectedUrl}"], .card[hx-get="${selectedUrl}"]`)
-      .forEach((el) => el.classList.add("is-selected"));
+    document.querySelectorAll(`.person[hx-get="${selectedUrl}"], .reply [hx-get="${selectedUrl}"]`)
+      .forEach((el) => (el.closest(".reply") || el).classList.add("is-selected"));
   }
   document.body.addEventListener("htmx:afterSettle", markSelected);
   document.body.addEventListener("htmx:afterSwap", (e) => {
     if (e.detail.target !== drawerBody) return;
     const source = e.detail.requestConfig?.elt;
-    if (source?.matches?.("tr[hx-get], .card[hx-get]")) selectedUrl = source.getAttribute("hx-get");
+    if (source?.matches?.(".person[hx-get], .reply [hx-get]")) selectedUrl = source.getAttribute("hx-get");
     else if (e.detail.requestConfig?.verb === "get") selectedUrl = null;
     const wasOpen = drawerOpen();
     openDrawer();
@@ -265,10 +276,8 @@
     form.elements.stage.value = stageId;
     document.querySelectorAll("[data-stage-tab]").forEach((t) => {
       const on = t.dataset.stageId === String(stageId);
-      t.classList.toggle("active", on);
       on ? t.setAttribute("aria-current", "page") : t.removeAttribute("aria-current");
     });
-    document.querySelectorAll("th.col-stage").forEach((th) => { th.hidden = !!stageId; });
     selected.clear();  // a selection belongs to the list you made it in
     const url = new URL(location.href);
     stageId ? url.searchParams.set("stage", stageId) : url.searchParams.delete("stage");
@@ -311,12 +320,12 @@
     const ids = selected.has(id) && selected.size > 1 ? [...selected] : [id];
     const ghost = document.createElement("div");
     ghost.className = "drag-ghost";
-    ghost.textContent = ids.length > 1 ? `${ids.length} contacts` : row.dataset.ctxName;
+    ghost.textContent = ids.length > 1 ? `${ids.length} people` : row.dataset.ctxName;
     document.body.appendChild(ghost);
     Object.assign(drag, { active: true, ids, ghost });
     document.body.classList.add("is-dragging");
-    document.querySelectorAll("tr[data-drag-id]").forEach((tr) => {
-      if (ids.includes(tr.dataset.dragId)) tr.classList.add("is-drag-source");
+    document.querySelectorAll("[data-drag-id]").forEach((el) => {
+      if (ids.includes(el.dataset.dragId)) el.classList.add("is-drag-source");
     });
     window.getSelection()?.removeAllRanges();
     if (navigator.vibrate && drag.type === "touch") navigator.vibrate(15);
@@ -350,8 +359,8 @@
     drag = null;
   }
   document.addEventListener("pointerdown", (e) => {
-    const row = e.target.closest("tr[data-drag-id]");
-    if (!row || e.button !== 0 || e.target.closest(".select-cell, a, button, input, select, textarea")) return;
+    const row = e.target.closest("[data-drag-id]");
+    if (!row || e.button !== 0 || e.target.closest(".select-cell, .said, a, button, input, select, textarea")) return;
     drag = { row, x: e.clientX, y: e.clientY, type: e.pointerType, active: false, timer: null };
     if (e.pointerType === "touch") {
       drag.timer = setTimeout(() => { if (drag && !drag.active) { startDrag(); moveGhost(drag.x, drag.y); } }, 350);
@@ -412,7 +421,7 @@
     if (e.target.closest("[data-bulk-remove]")) {
       const n = selected.size;
       const ok = await askConfirm({ dataset: {
-        confirm: `Remove ${n} contact${n > 1 ? "s" : ""} from this campaign? You can undo right after.`,
+        confirm: `Remove ${n} ${n > 1 ? "people" : "person"} from this campaign? You can undo right after.`,
         confirmOk: "Remove" } });
       if (ok) htmx.ajax("POST", bulkBar().getAttribute("hx-post"), { values: { action: "remove", ids: [...selected] }, swap: "none" });
     }
@@ -422,17 +431,24 @@
     if (!btn) return;
     const n = selected.size;
     if (n > Number(btn.dataset.max)) {
-      toast(`Please pick at most ${btn.dataset.max} contacts at a time (you picked ${n}).`, "error");
+      toast(`Please pick at most ${btn.dataset.max} people at a time (you picked ${n}).`, "error");
       return;
     }
-    const dollars = n * Number(btn.dataset.draftCost);
-    const cost = dollars < 0.01 ? "Less than $0.01" : `About $${dollars.toFixed(2)}`;
-    const ok = await askConfirm({ dataset: {
-      confirm: `Let Claude write drafts for ${n} contact${n > 1 ? "s" : ""}? ${cost}. ` +
-               "People who already have a draft, have replied, or have no email address are skipped. Nothing is sent.",
-      confirmOk: `Write ${n} draft${n > 1 ? "s" : ""}` } });
-    if (ok) htmx.ajax("POST", bulkBar().getAttribute("hx-post"), { values: { action: "draft", ids: [...selected] }, swap: "none" });
+    await draftFor([...selected]);
   });
+  // "Draft N emails" at the top of To contact and Follow-up due: everyone shown who has no draft yet.
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("#draft-all");
+    if (btn) draftFor(btn.dataset.draftIds.split(","));
+  });
+  async function draftFor(ids) {
+    const n = ids.length;
+    const ok = await askConfirm({ dataset: {
+      confirm: `Let Claude write ${n} draft${n > 1 ? "s" : ""}? You read each one before anything is sent. ` +
+               "People who already have a draft, have replied, or have no email address are skipped.",
+      confirmOk: `Write ${n} draft${n > 1 ? "s" : ""}` } });
+    if (ok) htmx.ajax("POST", bulkBar().getAttribute("hx-post"), { values: { action: "draft", ids }, swap: "none" });
+  }
   // The Move button submits the bar; add the selected ids to that request.
   document.body.addEventListener("htmx:configRequest", (e) => {
     if (e.detail.elt === bulkBar()) e.detail.parameters.ids = [...selected];
@@ -469,6 +485,7 @@
       const edits = takeEdits();
       drawerBody.innerHTML = html;
       htmx.process(drawerBody);
+      paintAll();
       putEditsBack(edits);
       const scroller = drawerBody.querySelector(".drawer-scroll");
       if (scroller) scroller.scrollTop = scroll;
@@ -487,7 +504,7 @@
   }
   async function runAction(el, action) {
     const d = el.dataset;
-    if (action === "open") { el.click(); return; }
+    if (action === "open") { (el.matches("[hx-get]") ? el : el.querySelector("[hx-get]")).click(); return; }
     if (action.startsWith("move:")) {
       htmx.ajax("POST", document.getElementById("bulk-bar").getAttribute("hx-post"), {
         values: { action: "move", stage_id: action.slice(5), ids: [d.ctxEnrollment] }, swap: "none" });
@@ -585,7 +602,8 @@
   document.addEventListener("submit", (e) => {
     const form = e.target;
     if (!form.matches("form[data-submit-once]") || e.defaultPrevented) return;
-    setTimeout(() => form.querySelectorAll("button[type=submit], button:not([type])").forEach((b) => {
+    const buttons = [...form.elements].filter((b) => b.matches("button[type=submit], button:not([type])"));  // also those outside it
+    setTimeout(() => buttons.forEach((b) => {
       b.disabled = true; b.classList.add("is-busy");
     }), 0);
   });
@@ -613,10 +631,102 @@
   window.addEventListener("load", () => initSortables());
   document.body.addEventListener("htmx:afterSettle", (e) => initSortables(e.detail.elt.parentNode || document));
 
-  // Close colour pickers when clicking elsewhere
+  // ---- Small menus (details[data-menu]): close on a choice, a click elsewhere or Esc --------
   document.addEventListener("click", (e) => {
-    document.querySelectorAll("details.color-picker[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });
+    document.querySelectorAll("details[data-menu][open]").forEach((d) => {
+      if (!d.contains(e.target) || e.target.closest(".menu-list")) d.open = false;
+    });
   });
+  document.addEventListener("keydown", (e) => {
+    const open = document.querySelector("details[data-menu][open]");
+    if (e.key !== "Escape" || !open) return;
+    e.stopImmediatePropagation();
+    open.open = false;
+    open.querySelector("summary").focus();
+  }, true);
+
+  // ---- One hover highlight per list that glides from line to line ----------------------------
+  const GLIDE_ITEMS = ".go, .person, .camps > li, .menu-list > *";
+  document.addEventListener("pointerover", (e) => {
+    const list = e.target.closest?.("[data-glide]");
+    const item = list && e.target.closest(GLIDE_ITEMS);
+    document.querySelectorAll(".glide").forEach((g) => { if (g._list !== list || !item) g.style.opacity = 0; });
+    if (!item || e.pointerType === "touch") return;
+    const host = list.matches("table") ? list.parentElement : list;
+    let glide = host.querySelector(":scope > .glide");
+    if (item.matches("[aria-current], .is-selected, .is-checked")) { if (glide) glide.style.opacity = 0; return; }
+    if (!glide) {
+      glide = Object.assign(document.createElement(host.matches("ul") ? "li" : "i"), { className: "glide" });
+      glide.setAttribute("aria-hidden", "true");
+      host.append(glide);
+    }
+    glide._list = list;
+    const box = host.getBoundingClientRect(), r = item.getBoundingClientRect();
+    const appearing = glide.style.opacity !== "1";
+    if (appearing) glide.style.transition = "opacity 80ms";  // starts where the pointer is, then follows it
+    Object.assign(glide.style, { width: `${r.width}px`, height: `${r.height}px`, opacity: 1,
+      transform: `translate(${r.left - box.left}px, ${r.top - box.top + host.scrollTop}px)` });
+    if (appearing) { void glide.offsetWidth; glide.style.transition = ""; }
+  });
+  document.documentElement.addEventListener("pointerleave", () => {
+    document.querySelectorAll(".glide").forEach((g) => { g.style.opacity = 0; });
+  });
+
+  // ---- When the list changes, people slide to their new place -------------------------------
+  let places = null;
+  const listKey = () => { const f = filters(); return f ? [f.elements.stage.value, f.elements.q.value].join("|") : ""; };
+  let shownKey = listKey();
+  document.body.addEventListener("htmx:beforeSwap", (e) => {
+    if (e.detail.target.id !== "rows") return;
+    places = listKey() === shownKey && !matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? new Map([...document.querySelectorAll("#rows [data-drag-id]")].map((el) => [el.dataset.dragId, el.getBoundingClientRect().top + scrollY]))
+      : null;
+    shownKey = listKey();
+  });
+  document.body.addEventListener("htmx:afterSettle", (e) => {
+    if (e.detail.target.id !== "rows" || !places) return;
+    for (const el of document.querySelectorAll("#rows [data-drag-id]")) {
+      const from = places.get(el.dataset.dragId), to = el.getBoundingClientRect().top + scrollY;
+      if (from === undefined) el.animate([{ opacity: 0 }, { opacity: 1 }], 160);
+      else if (Math.abs(from - to) > 1) el.animate([{ transform: `translateY(${from - to}px)` }, { transform: "none" }],
+        { duration: 160, easing: "cubic-bezier(.2,.8,.2,1)" });
+    }
+    places = null;
+  });
+
+  // ---- Marked words in a text box (.hl): a copy of the text sits behind it and carries the colour -----
+  // data-marks: [start, end] positions of the words only for this person. Without it: every [bracket].
+  function paintMarks(box) {
+    const area = box.querySelector("textarea"), back = box.querySelector("pre"), text = area.value;
+    if (box.dataset.marks && !box._marks) { box._marks = JSON.parse(box.dataset.marks); box._text = text; }
+    let marks = box._marks;
+    if (marks && box._text !== text) {  // move the marks along with what was typed
+      const old = box._text;
+      let head = 0, tail = 0;
+      while (head < old.length && head < text.length && old[head] === text[head]) head++;
+      while (tail < old.length - head && tail < text.length - head && old[old.length - 1 - tail] === text[text.length - 1 - tail]) tail++;
+      const end = old.length - tail, grown = text.length - old.length;
+      marks = marks.map(([a, b]) => b <= head ? [a, b] : a >= end ? [a + grown, b + grown] : [Math.min(a, head), Math.max(b, end) + grown])
+        .filter(([a, b]) => b > a);
+      Object.assign(box, { _marks: marks, _text: text });
+    }
+    marks ??= [...text.matchAll(/\[[^\]\n]*\]/g)].map((m) => [m.index, m.index + m[0].length]);
+    back.textContent = "";
+    let at = 0;
+    for (const [a, b] of marks) {
+      back.append(text.slice(at, a), Object.assign(document.createElement("mark"), { textContent: text.slice(a, b) }));
+      at = b;
+    }
+    back.append(text.slice(at) + "\n");
+    back.scrollTop = area.scrollTop;
+  }
+  const paintAll = () => document.querySelectorAll(".hl").forEach(paintMarks);
+  const repaint = (e) => { const box = e.target.closest?.(".hl"); if (box) paintMarks(box); };
+  document.addEventListener("input", repaint);
+  document.addEventListener("change", repaint);
+  document.addEventListener("scroll", repaint, true);
+  document.body.addEventListener("htmx:afterSettle", paintAll);
+  paintAll();
 
   // ---- Email drafts ----------------------------------------------------------------------
   // "Open in Outlook": a mailto: link opens a new email in the default mail app (the new Outlook) with
@@ -630,20 +740,25 @@
     btn.dataset.busy = "1";
     const enc = (text) => encodeURIComponent(text.replace(/\r?\n/g, "\r\n"));
     const to = btn.dataset.to.replace(/[?&#%\s]/g, encodeURIComponent);  // keep "@" readable for mail apps
-    const url = `mailto:${to}?subject=${enc(form.elements.subject.value)}`
-      + `&body=${enc(form.elements.body.value)}`;
+    const gmail = document.body.dataset.gmail;  // the Gmail address Coldout works from, if any
+    const url = gmail
+      ? "https://mail.google.com/mail/?" + ["authuser=" + encodeURIComponent(gmail), "view=cm", "fs=1",
+        "to=" + encodeURIComponent(btn.dataset.to), "su=" + enc(form.elements.subject.value),
+        "body=" + enc(form.elements.body.value)].join("&")
+      : `mailto:${to}?subject=${enc(form.elements.subject.value)}&body=${enc(form.elements.body.value)}`;
     const link = Object.assign(document.createElement("a"), { href: url });
+    if (gmail) Object.assign(link, { target: "_blank", rel: "noopener" });
     document.body.appendChild(link);
     link.click();
     link.remove();
     htmx.ajax("POST", btn.dataset.usedUrl, {
       target: btn.dataset.target || "#email-section", swap: "outerHTML", values: Object.fromEntries(new FormData(form)),
     }).finally(() => { delete btn.dataset.busy; }).then(() => {
-      if (url.length > MAILTO_SAFE_LENGTH) toast("This email is long. If the text looks cut off in Outlook, use “Copy text” and paste it instead.", "error");
+      if (!gmail && url.length > MAILTO_SAFE_LENGTH) toast("This email is long. If the text looks cut off in Outlook, use “Copy text” and paste it instead.", "error");
     });
   });
 
-  // Review screen: Ctrl+Enter = "Open in Outlook & next" (works while typing in the email).
+  // Review screen: Ctrl+Enter = "Approve & next" (or "Open in Outlook & next") (works while typing in the email).
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || !e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;  // held key: once only
     if (e.target.closest("#drawer")) return;  // typing in the side panel is not the review card

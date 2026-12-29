@@ -26,6 +26,7 @@ class CalendarReport:
     done: int = 0
     cancelled: int = 0
     names: list[str] = field(default_factory=list)
+    seen: set[str] = field(default_factory=set)  # Meeting.external_id of every meeting in the calendar
 
     def parts(self) -> list[str]:
         out = []
@@ -84,11 +85,13 @@ def _undo_scheduled(session: Session, row: Meeting, status: str, now: datetime) 
 
 
 def sync_meetings(session: Session, meetings, since: datetime, until: datetime,
-                  now: datetime | None = None, check_removed: bool = True) -> CalendarReport:
+                  now: datetime | None = None, check_removed: bool = True,
+                  keep: set[str] = frozenset()) -> CalendarReport:
+    """keep: meetings from the calendar of an address used before. Not being in this calendar means nothing."""
     now = now or utcnow()
     report = CalendarReport()
     contacts = {c.email: c for c in session.exec(select(Contact).where(Contact.archived_at.is_(None))) if c.email}
-    seen = set()
+    seen = report.seen
     for m in meetings:
         for address in m.attendees:
             contact = contacts.get(address)
@@ -123,7 +126,7 @@ def sync_meetings(session: Session, meetings, since: datetime, until: datetime,
             session.commit()
     # Planned meetings that disappeared from the calendar (only within the window we looked at).
     for row in (session.exec(select(Meeting).where(Meeting.status == "scheduled")).all() if check_removed else []):
-        if row.external_id not in seen and since <= row.start_at <= until and row.start_at > now:
+        if row.external_id not in seen and row.external_id not in keep and since <= row.start_at <= until and row.start_at > now:
             _undo_scheduled(session, row, "gone", now)
             report.cancelled += 1
     session.commit()

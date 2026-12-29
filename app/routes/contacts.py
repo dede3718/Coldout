@@ -58,7 +58,7 @@ def _list_ctx(session: Session, campaign: Campaign, q: str, stage: str, sort: st
     drafted = {m.enrollment_id for m in draft_jobs.drafts_to_review(session, campaign.id)}
     shown = {r.enrollment.id for r in rows}
     return {
-        "stage": stage_now, "your_move": camp_svc.YOUR_MOVE,
+        "stage": stage_now,
         "replies": [i for i in inbox.decisions(session, campaign.id) if i.enrollment.id in shown]
                    if role == "replied" else None,
         "referral_items": inbox.referral_items(session, campaign.id),
@@ -112,7 +112,7 @@ def campaign_stage_tabs(campaign_id: int, request: Request, session: SessionDep,
     """The stages in the rail. here=0: seen from another page of the campaign, so no stage is the current one."""
     campaign = _campaign(session, campaign_id)
     return render(request, "contacts/_stage_tabs.html", {
-        "campaign": campaign, **camp_svc.rail(session, campaign.id), "your_move": camp_svc.YOUR_MOVE,
+        "campaign": campaign, **camp_svc.rail(session, campaign.id),
         "here": here, "stage_id": int(stage) if stage.isdigit() else None})
 
 

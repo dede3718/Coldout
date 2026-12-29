@@ -1,0 +1,25 @@
+<!doctype html>
+{# Shown in your normal browser after signing in with Google. Not a Coldout page: it must not keep Coldout open. #}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Coldout</title>
+  <link rel="icon" type="image/svg+xml" href="{{ static_url('logo.svg') }}">
+  <link rel="stylesheet" href="{{ static_url('app.css') }}">
+</head>
+<body>
+  <main class="signed-in">
+    <img src="{{ static_url('logo.svg') }}" alt="" width="48" height="48">
+    {% if problem %}
+    <h1>That didn't work</h1>
+    <p role="alert">{{ problem }}</p>
+    {% else %}
+    <h1>You're connected</h1>
+    <p>Coldout now works from <strong>{{ address }}</strong>. You can close this tab and go back to Coldout.</p>
+    {% if not calendar %}<p class="muted">You didn't allow the calendar, so Coldout won't notice booked meetings. Sign in again to change that.</p>{% endif %}
+    {% endif %}
+  </main>
+</body>
+</html>

@@ -2,65 +2,53 @@
 {% from "_macros.html" import icon %}
 {% block title %}Campaigns{% endblock %}
 {% block content %}
+<div hidden hx-get="/campaigns{{ '?archived=1' if archived }}" hx-trigger="contactsChanged from:body" hx-select="#main" hx-target="#main" hx-swap="outerHTML"></div>
+{% if summaries or archived or archived_count %}
 <header class="page-head">
-  <div>
-    <h1>{{ "Archived campaigns" if archived else "Campaigns" }}</h1>
-    <p class="muted">
-      {% if archived %}Restore a campaign to work on it again.
-      {% else %}Each campaign is one outreach goal with its own brief, pipeline and contacts.{% endif %}
-    </p>
-  </div>
-  <div class="page-actions">
+  <h1>{{ "Archived campaigns" if archived else "Campaigns" }}</h1>
+  <div class="actions">
     {% if archived %}
-      <a class="btn btn-ghost" href="/campaigns">{{ icon('arrow-left', 16) }} Active campaigns</a>
+    <a class="btn" href="/campaigns">{{ icon('arrow-left') }}Active campaigns</a>
     {% else %}
-      {% if archived_count %}<a class="btn btn-ghost" href="/campaigns?archived=1">{{ icon('archive', 16) }} Archived ({{ archived_count }})</a>{% endif %}
-      <a class="btn btn-primary" href="/campaigns/new" data-shortcut="n">{{ icon('plus', 16) }} New campaign <kbd>N</kbd></a>
+    {% if archived_count %}<a class="btn btn-ghost" href="/campaigns?archived=1">Archived ({{ archived_count }})</a>{% endif %}
+    <a class="btn btn-primary" href="/campaigns/new" data-shortcut="n">{{ icon('plus') }}New campaign</a>
     {% endif %}
   </div>
 </header>
-
+{% endif %}
+{% include "sync/_questions.html" %}
 {% if summaries %}
-<div class="campaign-grid">
+<ul class="camps" data-glide>
   {% for s in summaries %}{% set c = s.campaign %}
-  <article class="campaign-card">
-    <a class="card-link" href="/campaigns/{{ c.id }}" aria-label="Open {{ c.name }}"></a>
-    <div class="campaign-card-top">
-      <h2>{{ c.name }}</h2>
+  <li>
+    <div>
+      <h2><a class="card-link" href="/campaigns/{{ c.id }}">{{ c.name }}</a></h2>
+      <p class="muted camp-ask">{{ c.the_ask or "The brief is still empty." }}</p>
+    </div>
+    <div>
+      {% if s.total %}
+      <div class="way" aria-hidden="true">{% for label, n in s.progress %}{% if n %}<i class="way-{{ loop.index }}" style="flex: {{ n }}"></i>{% endif %}{% endfor %}</div>
+      <p class="way-key muted">{% for label, n in s.progress %}{% if n %}<span>{{ n }} {{ label }}</span> {% endif %}{% endfor %}</p>
+      {% else %}<p class="muted">No one added yet</p>{% endif %}
+    </div>
+    <div class="camp-next">
       {% if archived %}
-      <form method="post" action="/campaigns/{{ c.id }}/restore" class="card-action">
-        <button class="btn btn-small btn-ghost">{{ icon('restore', 14) }} Restore</button>
-      </form>
+      <form method="post" action="/campaigns/{{ c.id }}/restore"><button class="btn">Restore</button></form>
+      {% else %}
+      {% if s.to_sort and s.to_sort[1] %}<a href="/campaigns/{{ c.id }}?stage={{ s.to_sort[0] }}">{{ s.to_sort[1] }} {{ "reply" if s.to_sort[1] == 1 else "replies" }} to sort</a>{% endif %}
+      {% if s.follow_ups_due %}<span class="muted">{{ s.follow_ups_due }} follow-up{{ "s" if s.follow_ups_due != 1 }} due</span>{% endif %}
       {% endif %}
     </div>
-    <p class="campaign-ask">{{ c.the_ask or "No request written yet — add it in Settings." }}</p>
-    <div class="stage-bar" role="img" aria-label="Pipeline overview">
-      {% if s.total %}
-        {% for st in s.stages %}{% set n = s.counts.get(st.id, 0) %}{% if n %}
-        <span class="seg c-{{ st.color }}" style="flex: {{ n }}" title="{{ st.name }}: {{ n }}"></span>
-        {% endif %}{% endfor %}
-      {% else %}<span class="seg seg-empty"></span>{% endif %}
-    </div>
-    <div class="campaign-meta">
-      <span>{{ s.total }} contact{{ "" if s.total == 1 else "s" }}{% if s.follow_ups_due %} · <span class="due-chip">{{ s.follow_ups_due }} follow-up{{ "s" if s.follow_ups_due != 1 }} due</span>{% endif %}</span>
-      <span>Updated {{ c.updated_at | timeago }}</span>
-    </div>
-  </article>
+  </li>
   {% endfor %}
-</div>
+</ul>
+{% elif archived %}
+<div class="empty-state"><p>Campaigns you archive show up here.</p></div>
 {% else %}
 <div class="empty-state">
-  {% if archived %}
-    <h2>No archived campaigns</h2>
-    <p class="muted">Campaigns you archive show up here.</p>
-  {% else %}
-    <div class="empty-illustration">{{ icon('campaigns', 40) }}</div>
-    <h2>Start your first campaign</h2>
-    <p class="muted">A campaign holds one outreach goal — for example <em>“Research interviews with
-      the coffee value chain”</em>. You describe who you are and what you ask once, and every email
-      drafted for that campaign builds on it.</p>
-    <a class="btn btn-primary" href="/campaigns/new" data-shortcut="n">{{ icon('plus', 16) }} New campaign</a>
-  {% endif %}
+  <h1>Start your first campaign</h1>
+  <p>Say once who you are and what you ask for. Every email in the campaign builds on it.</p>
+  <a class="btn btn-primary" href="/campaigns/new" data-shortcut="n">{{ icon('plus') }}New campaign</a>
 </div>
 {% endif %}
 {% endblock %}

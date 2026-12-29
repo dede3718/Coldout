@@ -10,7 +10,7 @@ from app.services import drafting, email_texts, inbox
 from app.services import campaigns as svc
 from app.services import pipeline
 from app.services.campaigns import CampaignForm, ValidationError
-from app.web import redirect, render, toast_header
+from app.web import hx_events, redirect, render
 
 router = APIRouter()
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -178,7 +178,7 @@ def _stage_ctx(session: Session, campaign: Campaign) -> dict:
 
 def _stage_editor(request: Request, session: Session, campaign: Campaign,
                   message: str | None = None, kind: str = "success"):
-    headers = toast_header(message, kind) if message else None
+    headers = hx_events(toast=(message, kind), contactsChanged=True) if message else None  # the rail lists them too
     return render(request, "campaigns/_stages.html",
                   {"campaign": campaign, **_stage_ctx(session, campaign)}, headers=headers)
 

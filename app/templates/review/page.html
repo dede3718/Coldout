@@ -1,13 +1,12 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon %}
 {% block title %}Review drafts{% endblock %}
+{% block rail %}
+{% from "_macros.html" import icon %}
+<nav class="index" aria-label="Back" data-glide><a class="go" href="/campaigns/{{ campaign.id }}">{{ icon('arrow-left') }}<span class="go-text">{{ campaign.name }}</span></a></nav>
+<p class="rail-title">Drafts to review</p>
+{% include "review/_queue.html" %}
+{% endblock %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <a class="crumb" href="/campaigns/{{ campaign.id }}">{{ icon('arrow-left', 14) }} {{ campaign.name }}</a>
-    <h1>Review drafts</h1>
-    <p class="muted">Check each email, edit what you like, then open it in Outlook and send it there. Coldout never sends anything.</p>
-  </div>
-</header>
+<div id="sending-bar" hx-get="/campaigns/{{ campaign.id }}/sending" hx-trigger="load" hx-swap="outerHTML" hx-disinherit="*"></div>
 {% include "review/_card.html" %}
 {% endblock %}

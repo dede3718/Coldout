@@ -1,94 +1,82 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon %}
 {% block title %}Settings{% endblock %}
+{% macro key(title, does, masked, action, link, link_text, billing, id) %}
+<details class="set-row" {% if not masked %}open{% endif %}>
+  <summary><strong>{{ title }}</strong><span class="muted">{{ does }}. {{ "Connected" if masked else "Not connected yet" }}</span><span class="set-change">{{ "Change" if masked else "Connect" }}</span></summary>
+  <div class="set-body">
+    {% if masked %}
+    <form class="set-inline" method="post" action="{{ action }}/test" data-submit-once>
+      <span>Your key is <code>{{ masked }}</code></span><button class="btn" type="submit">Test key</button></form>
+    {% endif %}
+    <form class="set-inline" method="post" action="{{ action }}">
+      <div class="field"><label for="{{ id }}">{{ "Replace it with" if masked else "Paste your key" }}</label>
+        <input id="{{ id }}" name="api_key" type="password" autocomplete="new-password" spellcheck="false" required></div>
+      <button class="btn {{ 'btn-primary' if not masked }}" type="submit">Save key</button>
+    </form>
+    <p class="hint">Make one at <a href="{{ link }}" target="_blank" rel="noopener">{{ link_text }}</a>. {{ billing }} It stays on this PC and is never shown in full again.</p>
+  </div>
+</details>
+{% endmacro %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1>Settings</h1>
-    <p class="muted">Your name for email sign-offs, and the key Coldout uses to ask Claude for drafts.</p>
-  </div>
-</header>
+<header class="page-head"><h1>Settings</h1></header>
+<div class="set">
+  <form class="set-row" method="post" action="/settings/profile" data-warn-unsaved>
+    <label for="sender_name"><strong>Your name</strong></label>
+    <input id="sender_name" name="sender_name" type="text" value="{{ profile.sender_name }}" maxlength="100" autocomplete="name" placeholder="Claude signs your emails with it">
+    <button class="btn" type="submit">Save</button>
+  </form>
 
-<div class="settings-layout">
-  <div class="side-col-main">
-    <section class="panel">
-      <h2 class="panel-title">You</h2>
-      <form method="post" action="/settings/profile" class="form" data-warn-unsaved>
-        <div class="field">
-          <label for="sender_name">Your name</label>
-          <input id="sender_name" name="sender_name" type="text" value="{{ profile.sender_name }}" maxlength="100"
-                 autocomplete="name" placeholder="e.g. Alex Martin">
-          <p class="hint">Claude signs drafts with this name. Who you are and what you're asking for goes in each campaign's brief.</p>
-        </div>
-        <div class="form-actions"><button class="btn btn-primary" type="submit">Save</button></div>
-      </form>
-    </section>
-
-    <section class="panel">
-      <h2 class="panel-title">Anthropic API key</h2>
-      {% if masked_key %}
-      <div class="key-status">
-        <span class="badge badge-ok">{{ icon('lock', 12) }} Key saved</span>
-        <code>{{ masked_key }}</code>
-        <form method="post" action="/settings/api-key/test" data-submit-once>
-          <button class="btn btn-secondary btn-small" type="submit">Test key</button>
-        </form>
-      </div>
-      {% else %}
-      <p class="muted">Needed once, so Coldout can ask Claude to write drafts. Each draft costs about 1–3 cents.</p>
-      {% endif %}
-      <form method="post" action="/settings/api-key" class="form">
-        <div class="field">
-          <label for="api_key">{{ "Replace key" if masked_key else "Paste your key" }}</label>
-          <input id="api_key" name="api_key" type="password" autocomplete="new-password" spellcheck="false"
-                 placeholder="sk-ant-…" required>
-          <p class="hint">Stored only on this PC, in Coldout's <code>.env</code> file. Never shown in full again.</p>
-        </div>
-        <div class="form-actions"><button class="btn btn-primary" type="submit">Save key</button></div>
-      </form>
-      <details class="tips">
-        <summary>How do I get a key?</summary>
-        <ol class="tips-list">
-          <li>Go to <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> and sign in (or create an account).</li>
-          <li>Under <strong>Billing</strong>, add a little credit — $5 is enough for a few hundred drafts.</li>
-          <li>Under <strong>API keys</strong>, click <strong>Create key</strong>, copy it and paste it above.</li>
-        </ol>
-      </details>
-    </section>
-
-    <section class="panel">
-      <h2 class="panel-title">TypeSafe (Jev) API key</h2>
-      {% if jev_masked_key %}
-      <div class="key-status">
-        <span class="badge badge-ok">{{ icon('lock', 12) }} Key saved</span>
-        <code>{{ jev_masked_key }}</code>
-        <form method="post" action="/settings/typesafe-key/test" data-submit-once>
-          <button class="btn btn-secondary btn-small" type="submit">Test key</button>
-        </form>
-      </div>
-      {% else %}
-      <p class="muted">Needed for Jev to sort replies from your contacts. Sorting a reply costs a tiny fraction of a cent.</p>
-      {% endif %}
-      <form method="post" action="/settings/typesafe-key" class="form">
-        <div class="field">
-          <label for="typesafe_key">{{ "Replace key" if jev_masked_key else "Paste your key" }}</label>
-          <input id="typesafe_key" name="api_key" type="password" autocomplete="new-password" spellcheck="false" required>
-          <p class="hint">Stored only on this PC, in Coldout's <code>.env</code> file. Create one at
-            <a href="https://console.typesafe.ai/keys" target="_blank" rel="noopener">console.typesafe.ai/keys</a>.</p>
-        </div>
-        <div class="form-actions"><button class="btn btn-primary" type="submit">Save key</button></div>
-      </form>
-    </section>
+  <div class="set-row">
+    <strong id="look">Appearance</strong>
+    <div class="seg" role="radiogroup" aria-labelledby="look">
+      {% for value, label in (("", "Like Windows"), ("light", "Light"), ("dark", "Dark")) %}
+      <label><input type="radio" name="theme" value="{{ value }}" data-theme-choice>{{ label }}</label>
+      {% endfor %}
+    </div>
   </div>
 
-  <aside class="side-col">
-    <section class="panel">
-      <h2 class="panel-title">Spent on Claude</h2>
-      <div class="stat"><span class="stat-num">${{ "%.2f" | format(total_cost) }}</span>
-        <span class="stat-label">{{ total_calls }} draft{{ "s" if total_calls != 1 }} written, all campaigns</span></div>
-      <p class="hint">Calculated from Anthropic's token counts. Your exact bill is at console.anthropic.com.</p>
-      <p class="small muted">Jev: {{ jev_calls }} repl{{ "ies" if jev_calls != 1 else "y" }} sorted, ${{ "%.4f" | format(jev_cost) }}.</p>
-    </section>
-  </aside>
+  <details class="set-row" id="email" {% if choosing or (mail.enabled and mail.last_error) %}open{% endif %}>
+    <summary><strong>Email account</strong>
+      <span>{% if mail.enabled %}{{ mail.address or (mail.accounts | join(", ")) or "Your Outlook mailbox" }}
+        <span class="muted">{{ "Gmail" if mail.provider == "google" else "Outlook" }}, {% if mail.last_error %}not up to date{% elif mail.last_sync %}checked {{ mail.last_sync | fromiso | timeago }}{% else %}checking for the first time{% endif %}</span>
+        {% else %}<span class="muted">Not connected yet</span>{% endif %}</span>
+      <span class="set-change">{{ "Change" if mail.enabled else "Connect" }}</span></summary>
+    <div class="set-body">
+      {% if mail.enabled and mail.last_error %}<div class="form-alert" role="alert">Coldout couldn't check your email: {{ mail.last_error }}</div>{% endif %}
+      {% if mail.enabled and mail.needs_sign_in %}<form method="post" action="/sync/google"><button class="btn btn-primary">Sign in again</button></form>{% endif %}
+      {% if mail.enabled and not mail.address and mail.accounts | length > 1 %}<p>Coldout reads all of these mailboxes. Choose one if you only want to work from that address.</p>{% endif %}
+      <p>{{ "Work from another address:" if mail.enabled else "Coldout sends from this address, notices replies and moves people along. Which one is it?" }}</p>
+      <div class="actions">
+        {% if outlook_found | length > 1 %}
+        <form method="post" action="/sync/outlook/use" class="actions">
+          {% for a in outlook_found %}
+          <button class="btn" name="address" value="{{ a }}" {% if mail.enabled and a == mail.address %}disabled{% endif %}>{{ a }}{% if mail.enabled and a == mail.address %} (in use){% endif %}</button>
+          {% endfor %}
+        </form>
+        {% else %}
+        <form method="post" action="/sync/outlook" data-submit-once><button class="btn">Find my Outlook addresses</button></form>
+        {% endif %}
+        <form method="post" action="/sync/google" data-submit-once><button class="btn" {% if not google_ready %}disabled{% endif %}>Sign in with Google</button></form>
+      </div>
+      <p class="hint">Outlook means the classic Outlook app on this PC.
+        {% if google_ready %}Google may say it hasn't verified Coldout: choose Advanced, then “Go to Coldout”.{% else %}Google isn't available yet: this copy of Coldout still has to be registered with Google.{% endif %}</p>
+      <form method="post" action="/sync/settings" class="set-reads">
+        <h2>What Coldout reads</h2>
+        <p class="hint">Only emails to and from the people in your campaigns. Everyone else's are never opened. It sends only what you approved, after you press Send.</p>
+        <label class="check"><input type="checkbox" name="read_reply_text" {% if mail.read_reply_text %}checked{% endif %}> The text of their replies, so Jev can sort them</label>
+        <label class="check"><input type="checkbox" name="read_calendar" {% if mail.read_calendar %}checked{% endif %}> My calendar, for meetings with them</label>
+        <label class="check">For a new address, look back <input name="lookback_days" type="number" min="1" max="90" value="{{ mail.lookback_days }}"> days</label>
+        <button class="btn">Save</button>
+      </form>
+      {% if mail.enabled %}
+      <form method="post" action="/sync/disconnect" data-confirm="Disconnect this address? Coldout stops noticing emails and replies. Contacts and history stay." data-confirm-ok="Disconnect">
+        <button class="btn btn-ghost btn-danger">Disconnect</button>
+      </form>
+      {% endif %}
+    </div>
+  </details>
+
+  {{ key("Claude", "Writes your drafts", masked_key, "/settings/api-key", "https://console.anthropic.com/settings/keys", "console.anthropic.com", "Anthropic bills you directly, so add a little credit there first.", "api_key") }}
+  {{ key("Jev", "Sorts the replies", jev_masked_key, "/settings/typesafe-key", "https://console.typesafe.ai/keys", "console.typesafe.ai", "", "typesafe_key") }}
 </div>
 {% endblock %}

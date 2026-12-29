@@ -17,7 +17,7 @@ from app.services import undo
 from app.services.campaigns import ValidationError
 
 SOURCE_LABELS = {"manual": "by you", "rule": "automatically (follow-up rule)", "import": "by import",
-                 "ai": "by Jev", "sync": "by Outlook sync"}
+                 "ai": "by Jev", "sync": "by email sync"}
 
 
 def _state(e: Enrollment) -> dict:
@@ -58,8 +58,11 @@ def _apply_move(session: Session, e: Enrollment, from_stage: Stage | None, to: S
 
 
 def move_enrollments(session: Session, enrollments: list[Enrollment], stage_id: int,
-                     source: str = "manual", now: datetime | None = None) -> tuple[list[Enrollment], str | None]:
-    """Move enrollments (all from one campaign) to a stage. Returns (moved, undo_token)."""
+                     source: str = "manual", now: datetime | None = None,
+                     commit: bool = True) -> tuple[list[Enrollment], str | None]:
+    """Move enrollments (all from one campaign) to a stage. Returns (moved, undo_token).
+
+    commit=False: the caller saves it together with its own changes, or not at all (no undo token then)."""
     now = now or utcnow()
     to = session.get(Stage, stage_id)
     campaign_ids = {e.campaign_id for e in enrollments}
@@ -78,6 +81,8 @@ def move_enrollments(session: Session, enrollments: list[Enrollment], stage_id: 
         snap["change_ids"] = [change.id]
     for snap, e in zip(snapshots, moved):
         snap["after"] = _state(e)
+    if not commit:
+        return moved, None
     session.commit()
     return moved, (undo.register("move", snapshots) if snapshots else None)
 

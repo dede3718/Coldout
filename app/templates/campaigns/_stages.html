@@ -4,23 +4,13 @@
     {% for st in stages %}
     <li class="stage-row" data-id="{{ st.id }}">
       <span class="grip" title="Drag to reorder">{{ icon('grip', 16) }}</span>
-      <details class="color-picker">
-        <summary aria-label="Change colour of {{ st.name }}" title="Change colour"><span class="dot c-{{ st.color }}"></span></summary>
-        <div class="color-options">
-          {% for color in STAGE_COLORS %}
-          <button type="button" class="dot c-{{ color }} {% if color == st.color %}selected{% endif %}"
-                  aria-label="{{ color }}" hx-post="/stages/{{ st.id }}/update" hx-vals='{"color": "{{ color }}"}'
-                  hx-target="#stage-editor" hx-swap="outerHTML"></button>
-          {% endfor %}
-        </div>
-      </details>
       <input class="stage-name" name="name" value="{{ st.name }}" maxlength="60" aria-label="Stage name"
              hx-post="/stages/{{ st.id }}/update" hx-trigger="change" hx-target="#stage-editor" hx-swap="outerHTML">
-      <span class="stage-kind kind-{{ st.kind }}">{{ {"open": "Open", "won": "Won", "lost": "Lost"}[st.kind] }}</span>
+      {% if st.kind != "open" %}<span class="muted">{{ {"won": "Won", "lost": "Lost"}[st.kind] }}</span>{% endif %}
       {% if st.system_role %}
-        <span class="stage-lock" title="{{ role_labels[st.system_role] }}">{{ icon('lock', 14) }}</span>
+        <span class="stage-lock" role="img" aria-label="Locked: {{ role_labels[st.system_role] }}" title="{{ role_labels[st.system_role] }}">{{ icon('lock', 16) }}</span>
       {% else %}
-        <button type="button" class="icon-btn" aria-label="Delete {{ st.name }}"
+        <button type="button" class="icon-btn" aria-label="Delete {{ st.name }}" title="Delete stage"
                 hx-post="/stages/{{ st.id }}/delete" hx-target="#stage-editor" hx-swap="outerHTML"
                 data-confirm="Delete the stage “{{ st.name }}”?" data-confirm-ok="Delete">{{ icon('trash', 16) }}</button>
       {% endif %}
@@ -28,34 +18,21 @@
     {% endfor %}
   </ul>
   <form class="stage-add" hx-post="/campaigns/{{ campaign.id }}/stages" hx-target="#stage-editor" hx-swap="outerHTML">
-    <input name="name" placeholder="New stage name" maxlength="60" aria-label="New stage name" required>
+    <input name="name" placeholder="New stage" maxlength="60" aria-label="New stage name" required>
     <select name="kind" aria-label="Stage type">
       <option value="open">Open</option>
       <option value="won">Won</option>
       <option value="lost">Lost</option>
     </select>
-    <button class="btn btn-small btn-secondary">{{ icon('plus', 14) }} Add</button>
+    <button class="btn">Add</button>
   </form>
-  {% if stage_offers %}
-  <details class="editor-extra">
-    <summary>Add automatic stages…</summary>
-    <p class="muted small">Stages Coldout can move people into for you (after replies and meetings).
-      Your current stages and contacts stay as they are.</p>
-    {% for offer in stage_offers %}
-    <div class="stage-offer">
-      <button type="button" class="btn btn-small btn-secondary" hx-post="/campaigns/{{ campaign.id }}/stages/from-template"
-              hx-vals='{"template": "{{ offer.key }}"}' hx-target="#stage-editor" hx-swap="outerHTML">
-        {{ icon('plus', 14) }} {{ offer.name }} stages</button>
-      <span class="muted small">{{ offer.stages | join(" · ") }}</span>
-    </div>
-    {% endfor %}
-  </details>
-  {% endif %}
-  <details class="editor-extra">
-    <summary>Save these stages as a template…</summary>
-    <form class="stage-add" hx-post="/campaigns/{{ campaign.id }}/templates" hx-target="#stage-editor" hx-swap="outerHTML">
-      <input name="name" placeholder="Template name, e.g. Partnerships" maxlength="60" aria-label="Template name" required>
-      <button class="btn btn-small btn-secondary">Save template</button>
-    </form>
-  </details>
+  {% for offer in stage_offers %}
+  <p class="stage-offer"><button type="button" class="btn" hx-post="/campaigns/{{ campaign.id }}/stages/from-template"
+          hx-vals='{"template": "{{ offer.key }}"}' hx-target="#stage-editor" hx-swap="outerHTML">Add the {{ offer.name }} stages</button>
+    <span class="muted">{{ offer.stages | join(", ") }}</span></p>
+  {% endfor %}
+  <form class="stage-add" hx-post="/campaigns/{{ campaign.id }}/templates" hx-target="#stage-editor" hx-swap="outerHTML">
+    <input name="name" placeholder="Save these stages as a template" maxlength="60" aria-label="Template name" required>
+    <button class="btn">Save template</button>
+  </form>
 </div>

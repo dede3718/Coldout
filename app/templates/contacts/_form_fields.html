@@ -51,6 +51,7 @@
   <input id="cf-linkedin" name="linkedin" value="{{ form.linkedin }}" placeholder="linkedin.com/in/…" autocomplete="off">
 </div>
 <div class="field">
-  <label for="cf-notes">Notes <span class="label-hint">— anything that helps personalise the email</span></label>
-  <textarea id="cf-notes" name="notes" rows="4">{{ form.notes }}</textarea>
+  <label for="cf-notes">Notes</label>
+  <textarea id="cf-notes" name="notes" rows="3">{{ form.notes }}</textarea>
+  <p class="hint">Claude reads these when it writes to them.</p>
 </div>

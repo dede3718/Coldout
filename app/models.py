@@ -160,6 +160,26 @@ class Message(Timestamped, table=True):
     archived_at: Optional[datetime] = None
 
 
+class Outgoing(Timestamped, table=True):
+    """An email you approved in the review, and how far sending it is (see services/sending.py)."""
+
+    __table_args__ = (
+        CheckConstraint("status IN ('approved', 'scheduled', 'sending', 'sent', 'held', 'unsure')", name="status"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    message_id: int = Field(foreign_key="message.id", unique=True)  # one email, sent once at most
+    enrollment_id: int = Field(foreign_key="enrollment.id", index=True)
+    campaign_id: int = Field(foreign_key="campaign.id", index=True)
+    recipient: str               # the address you approved it for
+    sender: str = ""             # your address when you pressed Send
+    status: str = "approved"
+    batch: str = ""              # emails sent with the same press of Send
+    send_after: Optional[datetime] = None  # end of the undo time
+    sent_at: Optional[datetime] = None
+    error: str = ""              # why it was held back or stopped, in plain words
+
+
 class MailEvent(Timestamped, table=True):
     """An Outlook email to (direction "out") or from (direction "in") a known contact, and what the
     sync did with it.

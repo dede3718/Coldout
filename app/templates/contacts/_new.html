@@ -1,37 +1,32 @@
 {% from "_macros.html" import icon %}
 <div class="drawer-inner">
   <header class="drawer-head">
-    <div class="avatar avatar-new">{{ icon('plus', 18) }}</div>
     <div class="drawer-title">
-      <h2>Add contact</h2>
+      <h2>Add one person</h2>
       <p class="muted">to {{ campaign.name }}</p>
     </div>
-    <button type="button" class="icon-btn icon-btn-plain" data-drawer-close aria-label="Close panel">✕</button>
+    <button type="button" class="icon-btn" data-drawer-close aria-label="Close panel" title="Close">{{ icon('close') }}</button>
   </header>
+
   <div class="drawer-scroll">
     <form class="form compact drawer-section" hx-post="/campaigns/{{ campaign.id }}/contacts" hx-target="#drawer-body"
           data-warn-unsaved{% if form.errors or duplicate %} data-dirty="1"{% endif %} data-enter-nav>
       {% if duplicate %}
-      <div class="callout callout-info" role="alert">
-        <div>
-          <strong>{{ duplicate_name }}{% if duplicate_company %} ({{ duplicate_company }}){% endif %} is already in your contacts.</strong>
-          {% if duplicate_here %}
-          <p class="small">They're already in this campaign.</p>
-          <button type="button" class="btn btn-primary btn-small" hx-get="/enrollments/{{ duplicate_here.id }}/panel"
-                  hx-target="#drawer-body">Open {{ duplicate_name }}'s details</button>
-          {% else %}
-          {% if duplicate_campaigns %}<br><span class="small">In: {% for c, st, en in duplicate_campaigns %}{{ c.name }} ({{ st.name }}){{ ", " if not loop.last }}{% endfor %}</span>{% endif %}
-          <p class="small">Add the existing contact to this campaign instead? Empty fields will be filled with what you typed.</p>
-          <button class="btn btn-primary btn-small" name="use_existing" value="{{ duplicate.id }}">Use existing contact</button>
-          {% endif %}
-        </div>
+      <div class="notice" role="alert">
+        <p><strong>{{ duplicate_name }}{% if duplicate_company %} ({{ duplicate_company }}){% endif %} is already in your contacts.</strong>
+          {% if duplicate_here %}They're already in this campaign.
+          {% else %}{% if duplicate_campaigns %}In {% for c, st, en in duplicate_campaigns %}{{ c.name }} ({{ st.name }}){{ ", " if not loop.last }}{% endfor %}. {% endif %}Add them to this campaign too? Empty fields get what you typed.{% endif %}</p>
+        {% if duplicate_here %}
+        <button type="button" class="btn btn-primary" hx-get="/enrollments/{{ duplicate_here.id }}/panel" hx-target="#drawer-body">Open {{ duplicate_name }}</button>
+        {% else %}
+        <button class="btn btn-primary" name="use_existing" value="{{ duplicate.id }}">Use existing contact</button>
+        {% endif %}
       </div>
       {% endif %}
       {% include "contacts/_form_fields.html" %}
       <div class="form-actions">
-        <button class="btn {{ 'btn-ghost' if duplicate else 'btn-primary' }}" type="submit">{{ "Check again" if duplicate else "Add contact" }}</button>
+        <button class="btn {{ 'btn-primary' if not duplicate }}" type="submit">{{ "Check again" if duplicate else "Add person" }}</button>
         <button type="button" class="btn btn-ghost" data-drawer-close>Cancel</button>
-        {% include "contacts/_keys_hint.html" %}
       </div>
     </form>
   </div>

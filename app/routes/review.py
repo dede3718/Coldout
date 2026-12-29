@@ -1,4 +1,4 @@
-"""Reviewing drafts one at a time: check, edit, open in Outlook, next."""
+"""Reviewing drafts one at a time: check, edit, approve, next. Then send all approved ones together."""
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -6,8 +6,8 @@ from fastapi.concurrency import run_in_threadpool
 from sqlmodel import Session
 
 from app.db import get_session
-from app.models import Campaign, Company, Contact, Enrollment, Message, Stage, utcnow
-from app.services import draft_jobs, drafting
+from app.models import Campaign, Company, Contact, Enrollment, Message, Outgoing, Stage, utcnow
+from app.services import draft_jobs, drafting, mailbox, sending
 from app.services.contacts import display_name
 from app.services.drafting import DraftError
 from app.web import hx_events, render
@@ -29,6 +29,8 @@ def _draft(session: Session, campaign_id: int, message_id: int) -> Message:
     if (message is None or enrollment is None or enrollment.campaign_id != campaign_id
             or message.archived_at is not None or message.status not in ("draft", "approved")):
         raise HTTPException(404, "This draft no longer exists")
+    if sending.entry(session, message.id) is not None:
+        raise HTTPException(409, "This email is already approved")
     return message
 
 
@@ -43,7 +45,7 @@ def _card_context(session: Session, campaign: Campaign, after: int = 0) -> dict:
     queue = draft_jobs.drafts_to_review(session, campaign.id)
     later = [m for m in queue if m.id > after]
     draft = later[0] if later else None
-    ctx = {"campaign": campaign, "draft": draft, "remaining": len(queue), "skipped": len(queue) - len(later),
+    ctx = {"can_send": sending.can_send(), "campaign": campaign, "draft": draft, "remaining": len(queue), "skipped": len(queue) - len(later),
            "position": queue.index(draft) + 1 if draft else 0, "job": draft_jobs.current(campaign.id), "queue": _names(session, queue)}
     if draft is not None:
         enrollment = session.get(Enrollment, draft.enrollment_id)
@@ -80,6 +82,72 @@ def _apply_edits(draft: Message, subject: str | None, body: str | None) -> None:
         draft.body = body.strip()
 
 
+@router.post("/campaigns/{campaign_id}/review/{message_id}/approve")
+def review_approve(campaign_id: int, message_id: int, request: Request, session: SessionDep,
+                   subject: Annotated[str | None, Form()] = None, body: Annotated[str | None, Form()] = None):
+    """This email may go out as shown. Nothing is sent until you press Send."""
+    campaign = _campaign(session, campaign_id)
+    draft = _draft(session, campaign_id, message_id)
+    _apply_edits(draft, subject, body)
+    try:
+        sending.approve(session, draft)
+    except sending.SendError as e:
+        session.commit()  # keep the edits
+        return _card(request, session, campaign, message_id - 1, {"toast": (str(e), "error")})
+    return _card(request, session, campaign, message_id, {"sendingChanged": True})
+
+
+def _bar(request: Request, session: Session, campaign: Campaign, events: dict | None = None):
+    return render(request, "review/_sending.html", {
+        "campaign": campaign, "outgoing": sending.view(session, campaign.id), "sender": mailbox.current()["address"],
+        "on_review": "/review" in request.headers.get("hx-current-url", ""),
+        "to_review": len(draft_jobs.drafts_to_review(session, campaign.id)),
+    }, headers=hx_events(**(events or {})))
+
+
+@router.get("/campaigns/{campaign_id}/sending")
+def sending_bar(campaign_id: int, request: Request, session: SessionDep):
+    return _bar(request, session, _campaign(session, campaign_id))
+
+
+@router.post("/campaigns/{campaign_id}/send")
+def send_approved(campaign_id: int, request: Request, session: SessionDep):
+    campaign = _campaign(session, campaign_id)
+    try:
+        sending.send_approved(session, campaign_id)
+    except sending.SendError as e:
+        return _bar(request, session, campaign, {"toast": (str(e), "error")})
+    return _bar(request, session, campaign)
+
+
+@router.post("/campaigns/{campaign_id}/send/stop")
+def stop_sending(campaign_id: int, request: Request, session: SessionDep):
+    campaign = _campaign(session, campaign_id)
+    count = sending.stop(session, campaign_id)
+    toast = ((f"Stopped. {count} email{'s' if count != 1 else ''} not sent.", "success") if count
+             else ("Too late: they were already on their way.", "error"))
+    return _bar(request, session, campaign, {"toast": toast})
+
+
+@router.post("/campaigns/{campaign_id}/outgoing/{outgoing_id}/{answer}")
+def answer_outgoing(campaign_id: int, outgoing_id: int, answer: str, request: Request, session: SessionDep):
+    """take-back: a draft again · was-sent / not-sent: your answer when Coldout wasn't sure."""
+    campaign = _campaign(session, campaign_id)
+    row = session.get(Outgoing, outgoing_id)
+    if row is None or row.campaign_id != campaign_id or answer not in ("take-back", "was-sent", "not-sent"):
+        raise HTTPException(404, "This email is no longer waiting")
+    events = {}
+    try:
+        if answer == "take-back":
+            sending.take_back(session, row)
+            events = {"reviewChanged": True}
+        else:
+            sending.settle(session, row, answer == "was-sent")
+    except sending.SendError as e:
+        events = {"toast": (str(e), "error")}
+    return _bar(request, session, campaign, events)
+
+
 @router.post("/campaigns/{campaign_id}/review/{message_id}/opened")
 def review_opened(campaign_id: int, message_id: int, request: Request, session: SessionDep,
                   subject: Annotated[str | None, Form()] = None, body: Annotated[str | None, Form()] = None):
@@ -91,7 +159,7 @@ def review_opened(campaign_id: int, message_id: int, request: Request, session: 
     session.add(draft)
     session.commit()
     return _card(request, session, campaign, message_id, {
-        "toast": ("Opened in Outlook. Send it there; Coldout notices once it's sent.", "success")})
+        "toast": (f"Opened in {mailbox.current()['app']}. Send it there; Coldout notices once it's sent.", "success")})
 
 
 @router.post("/campaigns/{campaign_id}/review/{message_id}/outlook-reply")

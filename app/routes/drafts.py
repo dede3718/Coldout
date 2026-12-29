@@ -8,9 +8,9 @@ from sqlmodel import Session, select
 
 from app.db import get_session
 from app.models import Contact, Enrollment, Message, Stage, utcnow
-from app.services import drafting, inbox, jev, mail_sync, pipeline
+from app.services import drafting, google_auth, inbox, jev, mail_sync, mailbox, pipeline, sending
 from app.services.drafting import DraftError
-from app.services.outlook import OutlookUnavailable
+from app.services.outlook import MailUnavailable
 from app.web import hx_events, redirect, render
 
 router = APIRouter()
@@ -28,6 +28,8 @@ def _draft(session: Session, message_id: int) -> Message:
     message = session.get(Message, message_id)
     if message is None or message.archived_at is not None or message.status not in ("draft", "approved"):
         raise HTTPException(404, "This draft no longer exists")
+    if sending.entry(session, message.id) is not None:
+        raise HTTPException(409, "This email is approved for sending. Take it back first to change it.")
     return message
 
 
@@ -43,6 +45,8 @@ def email_context(session: Session, enrollment: Enrollment) -> dict:
     verdicts = inbox.verdicts_for(session, [m.id for m in history if m.direction == "in"])
     return {
         "enrollment": enrollment, "contact": contact, "draft": draft, "verdicts": verdicts,
+        "outgoing": sending.entry(session, draft.id) if draft else None,
+        "can_send": sending.can_send(),
         "marks": drafting.personal_spans(session, enrollment, draft) if draft else [],
         "is_follow_up": drafting.is_follow_up(session, enrollment), "email_history": history,
         "mode": drafting.draft_mode(session, enrollment),
@@ -64,6 +68,37 @@ def _section(request: Request, session: Session, enrollment: Enrollment, events:
 @router.get("/enrollments/{enrollment_id}/email")
 def email_section(enrollment_id: int, request: Request, session: SessionDep):
     return _section(request, session, _enrollment(session, enrollment_id))
+
+
+@router.post("/messages/{message_id}/approve")
+def approve(message_id: int, request: Request, session: SessionDep,
+            subject: Annotated[str | None, Form()] = None, body: Annotated[str | None, Form()] = None):
+    """This email may go out as shown. Nothing is sent until you press Send."""
+    draft = _draft(session, message_id)
+    _apply_edits(draft, subject, body)
+    try:
+        sending.approve(session, draft)
+        events = {"toast": ("Approved. It goes out when you press Send.", "success"), "sendingChanged": True,
+                  "contactsChanged": True}
+    except sending.SendError as e:
+        session.commit()  # keep the edits
+        events = {"toast": (str(e), "error")}
+    return _section(request, session, _enrollment(session, draft.enrollment_id), events)
+
+
+@router.post("/messages/{message_id}/take-back")
+def take_back(message_id: int, request: Request, session: SessionDep):
+    """Approved for sending -> an ordinary draft again."""
+    row = sending.entry(session, message_id)
+    if row is None:
+        raise HTTPException(404, "This email isn't approved for sending")
+    enrollment_id = row.enrollment_id
+    try:
+        sending.take_back(session, row)
+        toast = ("It's a draft again.", "success")
+    except sending.SendError as e:
+        toast = (str(e), "error")
+    return _section(request, session, _enrollment(session, enrollment_id), {"toast": toast, "sendingChanged": True})
 
 
 @router.post("/enrollments/{enrollment_id}/draft")
@@ -103,6 +138,11 @@ def save_draft(message_id: int, session: SessionDep, subject: Annotated[str | No
     return HTMLResponse(f"Saved {utcnow().astimezone().strftime('%H:%M')}")
 
 
+def _keep_open() -> str:
+    """Classic Outlook only sends while it's open."""
+    return "" if mailbox.current()["provider"] == "google" else " Leave classic Outlook open until it's sent."
+
+
 @router.post("/messages/{message_id}/outlook")
 async def open_in_outlook(message_id: int, request: Request, session: SessionDep,
                           subject: Annotated[str | None, Form()] = None, body: Annotated[str | None, Form()] = None):
@@ -115,19 +155,19 @@ async def open_in_outlook(message_id: int, request: Request, session: SessionDep
         return _section(request, session, enrollment, {"toast": ("This contact has no email address.", "error")})
     try:
         await run_in_threadpool(request.app.state.compose, contact.email, draft.subject, draft.body)
-    except OutlookUnavailable as e:
+    except MailUnavailable as e:
         session.commit()
         return _section(request, session, enrollment, {"toast": (f"{e} Use “Copy” instead and paste into your email.", "error")})
     draft.status = "approved"
     session.add(draft)
     session.commit()
     return _section(request, session, enrollment, {"toast": (
-        "Opened in Outlook. Check it and press Send there, and leave classic Outlook open until it's sent — Coldout will notice.", "success")})
+        f"Opened in {mailbox.current()['app']}. Check it and press Send there.{_keep_open()} Coldout will notice.", "success")})
 
 
 async def open_follow_up_as_reply(request: Request, session: Session, draft: Message,
                                   subject: str | None, body: str | None) -> tuple[str, str]:
-    """Open a follow-up as a reply to your latest email in classic Outlook. Returns (toast message, kind)."""
+    """Open a follow-up as a reply to your latest email in Outlook or Gmail. Returns (toast message, kind)."""
     _apply_edits(draft, subject, body)
     enrollment = _enrollment(session, draft.enrollment_id)
     contact = session.get(Contact, enrollment.contact_id)
@@ -138,15 +178,15 @@ async def open_follow_up_as_reply(request: Request, session: Session, draft: Mes
     try:
         threaded = await run_in_threadpool(request.app.state.compose_reply, original, contact.email,
                                            draft.subject, draft.body)
-    except OutlookUnavailable as e:
+    except MailUnavailable as e:
         session.commit()
         return f"{e} Use “Copy text” instead.", "error"
     draft.status = "approved"
     session.add(draft)
     session.commit()
     if threaded:
-        return ("Opened as a reply to your last email in Outlook. Check it and press Send there, and leave classic "
-                "Outlook open until it's sent.", "success")
+        return (f"Opened as a reply to your last email in {mailbox.current()['app']}. Check it and press Send "
+                f"there.{_keep_open()}", "success")
     return ("Couldn't find your last email to them in Sent Items, so it opened as a new email. Check it and press "
             "Send there.", "success")
 
@@ -170,7 +210,7 @@ def mark_opened(message_id: int, request: Request, session: SessionDep,
     session.add(draft)
     session.commit()
     return _section(request, session, _enrollment(session, draft.enrollment_id), {"toast": (
-        "Opened in Outlook. Check it and press Send there — Coldout will notice once it's sent.", "success")})
+        f"Opened in {mailbox.current()['app']}. Check it and press Send there — Coldout will notice once it's sent.", "success")})
 
 
 @router.post("/messages/{message_id}/copied")
@@ -183,7 +223,7 @@ def mark_copied(message_id: int, request: Request, session: SessionDep,
     session.add(draft)
     session.commit()
     enrollment = _enrollment(session, draft.enrollment_id)
-    message = ("Copied. In Outlook, click Reply on their email and paste it (Ctrl+V)."
+    message = (f"Copied. In {mailbox.current()['app']}, click Reply on their email and paste it (Ctrl+V)."
                if drafting.draft_mode(session, enrollment) == "reply"
                else "Copied. Paste it into your email — Coldout will notice once it's sent.")
     return _section(request, session, enrollment, {"toast": (message, "success")})
@@ -201,10 +241,12 @@ def discard_draft(message_id: int, request: Request, session: SessionDep):
 # ---- Settings ------------------------------------------------------------------------------------
 
 @router.get("/settings")
-def settings_page(request: Request):
+def settings_page(request: Request, choose: bool = False):
+    mail = mail_sync.load_settings()
     return render(request, "settings/page.html", {
         "nav": "settings", "profile": drafting.load_profile(), "masked_key": drafting.masked_key(),
-        "jev_masked_key": jev.masked_key(), "mail": mail_sync.load_settings(),
+        "jev_masked_key": jev.masked_key(), "mail": mail, "choosing": choose or not mail["enabled"],
+        "outlook_found": getattr(request.app.state, "outlook_found", []), "google_ready": google_auth.configured(),
     })
 
 

@@ -1,0 +1,7 @@
+{# The drafts still to read, in the rail. Comes back with every new card. #}
+<nav class="index" id="review-queue" aria-label="Drafts to review" data-glide {% if not whole_page %}hx-swap-oob="true"{% endif %}>
+  {% for id, who in queue %}
+  <button type="button" class="go" hx-get="/campaigns/{{ campaign.id }}/review/card?after={{ id - 1 }}" hx-target="#review-card" hx-swap="outerHTML"
+          {% if draft and draft.id == id %}aria-current="true"{% endif %}><span class="go-text" data-text="{{ who }}">{{ who }}</span></button>
+  {% endfor %}
+</nav>

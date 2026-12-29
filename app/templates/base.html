@@ -1,4 +1,4 @@
-{% from "_macros.html" import icon %}<!doctype html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -11,9 +11,14 @@
     // Here and not in app.js, so it doesn't wait for the scripts from the internet below.
     // Closed on leaving: the browser keeps past pages in memory for "Back", and allows only 6 connections.
     (() => {
-      let presence = new EventSource("/presence");
+      const listen = () => {
+        const source = new EventSource("/presence");
+        for (const news of ["synced", "account"]) source.addEventListener(news, () => dispatchEvent(new CustomEvent(`coldout:${news}`)));
+        return source;
+      };
+      let presence = listen();
       addEventListener("pagehide", () => presence.close());
-      addEventListener("pageshow", (e) => { if (e.persisted) presence = new EventSource("/presence"); });
+      addEventListener("pageshow", (e) => { if (e.persisted) presence = listen(); });
     })();
   </script>
   <link rel="icon" type="image/svg+xml" href="{{ static_url('logo.svg') }}">
@@ -23,21 +28,22 @@
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" defer></script>
   <script src="{{ static_url('app.js') }}" defer></script>
 </head>
+{% from "_macros.html" import icon, settings_link %}
 {% set mail = sync_settings() %}
-<body>
+<body{% if mail.enabled and mail.provider == "google" %} data-gmail="{{ mail.address }}"{% endif %}{% if mail.enabled %} data-syncing{% endif %}>
   <div class="shell">
     <aside class="rail">
       <a class="brand" href="/campaigns">{{ icon('snow', 26) }}<span>Coldout</span></a>
       {% block rail %}
+      {% from "_macros.html" import icon, settings_link %}
+      {% set mail = sync_settings() %}
       {% if campaign %}
       <nav class="index" aria-label="All campaigns" data-glide>
         <a class="go" href="/campaigns">{{ icon('arrow-left') }}<span class="go-text">All campaigns</span></a>
       </nav>
       <p class="rail-title">{{ campaign.name }}</p>
-      {% with here = tab == 'contacts' %}
-      {% if tab == 'contacts' %}{% include "contacts/_stage_tabs.html" %}
-      {% else %}{% with stages = rail(campaign).stages, counts = rail(campaign).counts, total = rail(campaign).total %}{% include "contacts/_stage_tabs.html" %}{% endwith %}{% endif %}
-      {% endwith %}
+      {% set now = rail(campaign) %}
+      {% with here = tab == 'contacts', stages = now.stages, counts = now.counts, total = now.total %}{% include "contacts/_stage_tabs.html" %}{% endwith %}
       <div class="rail-gap"></div>
       <nav class="index" aria-label="Campaign and app settings" data-glide>
         <a class="go" href="/campaigns/{{ campaign.id }}/settings" {% if tab == 'settings' %}aria-current="page"{% endif %}>{{ icon('mail') }}<span class="go-text" data-text="Brief and emails">Brief and emails</span></a>
@@ -55,6 +61,12 @@
       {% if update_pending() %}
       <div class="notice" role="status">
         <p><strong>Coldout has been updated.</strong> Close it and open it again to use the new version.</p>
+      </div>
+      {% endif %}
+      {% if mail.enabled and mail.needs_sign_in and nav != 'settings' %}
+      <div class="notice" role="alert">
+        <p><strong>Coldout can't read {{ mail.address }} any more.</strong> New emails and replies won't show up until you sign in again.</p>
+        <a class="btn" href="/settings">Sign in again</a>
       </div>
       {% endif %}
       {% if mail.enabled and mail.outbox_waiting %}
@@ -89,7 +101,3 @@
   </dialog>
 </body>
 </html>
-{% macro settings_link(mail, nav) -%}
-<a class="go" href="/settings" {% if nav == 'settings' %}aria-current="page"{% endif %}>{{ icon('settings') }}<span class="go-text" data-text="Settings">Settings</span>
-  {%- if mail.enabled and mail.last_error %}<span class="go-count is-yours" role="img" aria-label="Email account needs attention" title="Your email account needs attention">!</span>{% endif %}</a>
-{%- endmacro %}
