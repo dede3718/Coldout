@@ -87,7 +87,8 @@ async def write_draft(enrollment_id: int, request: Request, session: SessionDep,
     except DraftError as e:  # keep what was typed so a retry is one click
         return _section(request, session, enrollment, {"toast": (str(e), "error")}, instruction=instruction[:500])
     cost = drafting.draft_cost(session, draft.id)
-    return _section(request, session, enrollment, {"toast": (f"Draft written (${cost:.3f}). Review it below.", "success")})
+    return _section(request, session, enrollment, {"toast": (
+        f"Draft written (${cost:.3f}). Review it below." if cost else "Draft ready, at no cost. Review it below.", "success")})
 
 
 def _apply_edits(draft: Message, subject: str | None, body: str | None) -> None:

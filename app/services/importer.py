@@ -50,7 +50,7 @@ SYNONYMS = {
     "email": ["email", "emailaddress", "mail", "courriel", "adresseemail", "adressemail",
               "emailadresse", "adresseelectronique"],
     "company": ["company", "companyname", "organisation", "organization", "org", "entreprise",
-                "societe", "firma", "unternehmen", "employer", "firme"],
+                "societe", "compagnie", "firma", "unternehmen", "employer", "firme"],
     "role": ["role", "title", "jobtitle", "position", "poste", "fonction", "titre", "job", "funktion"],
     "sector": ["sector", "industry", "secteur", "branche", "industrie", "domaine", "secteurdactivite"],
     "website": ["website", "site", "siteweb", "siteinternet", "url", "web", "homepage",

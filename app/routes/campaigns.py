@@ -1,11 +1,12 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlmodel import Session
 
 from app.db import get_session
 from app.models import Campaign, Stage
-from app.services import drafting
+from app.services import drafting, email_texts
 from app.services import campaigns as svc
 from app.services import pipeline
 from app.services.campaigns import CampaignForm, ValidationError
@@ -29,9 +30,12 @@ def _get_stage(session: Session, stage_id: int) -> Stage:
     return stage
 
 
-def _form_from_request(form) -> CampaignForm:
-    fields = CampaignForm.__dataclass_fields__
-    return CampaignForm(**{k: form.get(k, "") for k in fields if k != "errors"})
+def _form_from_request(data, form: CampaignForm) -> CampaignForm:
+    """What was typed, on top of `form` (the current values): a field the page doesn't show stays as it is."""
+    for k in CampaignForm.__dataclass_fields__:
+        if k != "errors" and k in data:
+            setattr(form, k, str(data[k]))
+    return form
 
 
 @router.get("/")
@@ -82,7 +86,7 @@ def campaign_new(request: Request, session: SessionDep):
 @router.post("/campaigns")
 async def campaign_create(request: Request, session: SessionDep):
     data = await request.form()
-    form = _form_from_request(data)
+    form = _form_from_request(data, CampaignForm())
     template = str(data.get("template") or svc.DEFAULT_TEMPLATE)
     try:
         values = form.validate()
@@ -109,7 +113,14 @@ def campaign_settings(campaign_id: int, request: Request, session: SessionDep):
 @router.post("/campaigns/{campaign_id}/settings")
 async def campaign_update(campaign_id: int, request: Request, session: SessionDep):
     campaign = _get_campaign(session, campaign_id)
-    form = _form_from_request(await request.form())
+    form = _form_from_request(await request.form(), CampaignForm.from_campaign(campaign))
+    if (invalid := _save(request, session, campaign, form)) is not None:
+        return invalid
+    return redirect(f"/campaigns/{campaign_id}/settings", "Settings saved.")
+
+
+def _save(request: Request, session: Session, campaign: Campaign, form: CampaignForm):
+    """Save the settings page; returns the page with the errors marked when something is wrong."""
     try:
         values = form.validate()
     except ValidationError:
@@ -118,7 +129,26 @@ async def campaign_update(campaign_id: int, request: Request, session: SessionDe
             "nav": "campaigns", "tab": "settings",
         }, status_code=422)
     svc.update_campaign(session, campaign, values)
-    return redirect(f"/campaigns/{campaign_id}/settings", "Settings saved.")
+    return None
+
+
+@router.post("/campaigns/{campaign_id}/write-emails")
+async def write_emails(campaign_id: int, request: Request, session: SessionDep):
+    """Save the page, then let Claude write the campaign emails that are still empty."""
+    campaign = _get_campaign(session, campaign_id)
+    form = _form_from_request(await request.form(), CampaignForm.from_campaign(campaign))
+    if (invalid := _save(request, session, campaign, form)) is not None:
+        return invalid
+    back = f"/campaigns/{campaign_id}/settings"
+    if not (campaign.about_me or campaign.the_ask):
+        return redirect(back, "First say who you are and what you ask for, so Claude knows what to write.", "error")
+    try:
+        calls = await run_in_threadpool(drafting.ensure_texts, session, campaign, request.app.state.draft_writer,
+                                        True, campaign.max_follow_ups)
+    except drafting.DraftError as e:
+        return redirect(back, str(e), "error")
+    return redirect(back, f"Written (${sum(c.cost_usd for c in calls):.3f}). Read them and change what you like."
+                    if calls else "Your emails are already written. Empty a box to get a new version.")
 
 
 @router.post("/campaigns/{campaign_id}/archive")
@@ -141,6 +171,7 @@ def _stage_ctx(session: Session, campaign: Campaign) -> dict:
     return {"stages": svc.get_stages(session, campaign.id),
             "counts": svc.stage_counts(session, campaign.id), "role_labels": svc.ROLE_LABELS,
             "stage_offers": svc.stages_to_add(session, campaign.id),
+            "has_samples": bool(email_texts.read(campaign).samples),
             "ai_cost": drafting.campaign_cost(session, campaign.id)}
 
 

@@ -9,14 +9,15 @@
     <div>
       <a class="crumb" href="/campaigns">{{ icon('arrow-left', 14) }} Campaigns</a>
       <h1>New campaign</h1>
-      <p class="muted">You can change all of this later.</p>
+      <p class="muted">This is all Coldout needs. You can change it later.</p>
     </div>
   </header>
 {% endif %}
 
 <div class="settings-layout">
-  <form method="post" class="panel form" id="campaign-form" data-warn-unsaved{% if form.errors %} data-dirty="1"{% endif %}
+  <form method="post" class="panel form" id="campaign-form" data-submit-once data-warn-unsaved{% if form.errors %} data-dirty="1"{% endif %}
         action="{{ '/campaigns/%d/settings' % campaign.id if campaign else '/campaigns' }}" novalidate>
+    <button type="submit" hidden></button>{# Enter in a field saves: browsers press the first button of a form #}
     {% if form.errors %}<div class="form-alert" role="alert">Please fix the highlighted fields.</div>{% endif %}
 
     <div class="field">
@@ -29,74 +30,69 @@
     </div>
 
     <fieldset class="fieldset">
-      <legend>The brief <span class="legend-hint">— what the AI uses to personalise every email</span></legend>
+      <legend>Your brief</legend>
       <div class="field">
         <label for="about_me">Who you are</label>
-        <textarea id="about_me" name="about_me" rows="3"
+        <textarea id="about_me" name="about_me" rows="2"
                   placeholder="e.g. Researcher, writing a report on…">{{ form.about_me }}</textarea>
       </div>
       <div class="field">
-        <label for="the_ask">What you ask for</label>
-        <textarea id="the_ask" name="the_ask" rows="3"
-                  placeholder="e.g. A 30-minute video interview about how you source green coffee.">{{ form.the_ask }}</textarea>
+        <label for="the_ask">What you ask for, and why them</label>
+        <textarea id="the_ask" name="the_ask" rows="4"
+                  placeholder="e.g. A 30-minute video interview about how you source green coffee. Their experience is central to the research, and they receive the final report.">{{ form.the_ask }}</textarea>
       </div>
       <div class="field">
-        <label for="why_them">Why them / what they get out of it</label>
-        <textarea id="why_them" name="why_them" rows="3"
-                  placeholder="e.g. Their experience is central to the research; they receive the final report.">{{ form.why_them }}</textarea>
-      </div>
-      <div class="field-row">
-        <div class="field">
-          <label for="tone">Tone</label>
-          <input id="tone" name="tone" value="{{ form.tone }}">
-        </div>
-        <div class="field">
-          <label for="language">Email language</label>
-          <input id="language" name="language" value="{{ form.language }}" list="languages">
-          <datalist id="languages"><option>English</option><option>French</option><option>German</option><option>Italian</option></datalist>
-        </div>
-      </div>
-      <div class="field">
-        <label for="booking_link">Booking link <span class="label-hint">— optional: your Bookings or Calendly page</span></label>
-        <input id="booking_link" name="booking_link" type="url" value="{{ form.booking_link }}" maxlength="300"
-               placeholder="https://outlook.office.com/bookwithme/…" {% if form.errors.booking_link %}aria-invalid="true"{% endif %}>
-        <p class="hint">Offered in replies once someone agrees, so they can pick a free slot themselves.</p>
-        {{ field_error(form, 'booking_link') }}
-      </div>
-      <div class="field">
-        <label for="example_emails">Example emails <span class="label-hint">— optional, 1 to 3 emails whose style you like</span></label>
-        <textarea id="example_emails" name="example_emails" rows="6" maxlength="8000"
-                  placeholder="Paste emails you wrote or received that have the right tone and length. Separate them with a line of dashes (---)."
-                  {% if form.errors.example_emails %}aria-invalid="true"{% endif %}>{{ form.example_emails }}</textarea>
-        <p class="hint">Put parts that change per person in square brackets, e.g. [first name], [company], [their role].</p>
-        {{ field_error(form, 'example_emails') }}
-      </div>
-      <div class="field">
-        <label for="follow_up_example">Follow-up example <span class="label-hint">— optional, a follow-up email you like</span></label>
-        <textarea id="follow_up_example" name="follow_up_example" rows="5" maxlength="4000"
-                  placeholder="e.g. Dear [first name], I'm following up on my email about … Would a shorter call suit you better?"
-                  {% if form.errors.follow_up_example %}aria-invalid="true"{% endif %}>{{ form.follow_up_example }}</textarea>
-        <p class="hint">Used for follow-ups, with the same [brackets] and the same slider below.</p>
-        {{ field_error(form, 'follow_up_example') }}
-      </div>
-      {% set fidelity = form.example_fidelity | int if (form.example_fidelity | string).isdigit() else 4 %}
-      <div class="field">
-        <label for="example_fidelity">How closely Claude follows the examples</label>
-        <div class="fidelity-scale">
-          <span class="small muted">1 Rigid</span>
-          <input type="range" id="example_fidelity" name="example_fidelity" min="1" max="5" step="1"
-                 value="{{ fidelity }}" data-fidelity data-labels='{{ EXAMPLE_FIDELITY_LABELS | tojson }}'
-                 aria-describedby="fidelity-label">
-          <span class="small muted">5 Flexible</span>
-        </div>
-        <p class="hint" id="fidelity-label" data-fidelity-label><strong>{{ fidelity }}</strong> — {{ EXAMPLE_FIDELITY_LABELS.get(fidelity, "") }}</p>
-        <p class="hint">Applies to first emails and, if you gave one, to follow-ups. Replies use the examples for tone only.</p>
-        {{ field_error(form, 'example_fidelity') }}
+        <label for="language">Email language</label>
+        <input id="language" name="language" value="{{ form.language }}" list="languages">
+        <datalist id="languages"><option>English</option><option>French</option><option>German</option><option>Italian</option></datalist>
       </div>
     </fieldset>
 
+    {% if campaign %}
     <fieldset class="fieldset">
-      <legend>Follow-ups &amp; AI</legend>
+      <legend>Your emails</legend>
+      <p class="hint">Everyone gets these words. Only the [brackets] change: Coldout fills in details like [first name],
+        [last name], [company], [role] or any column you imported. For something personal, say what you want, such as
+        [one sentence on why their work matters here], and Claude writes just that part.</p>
+      {% if not form.first_email or not form.follow_ups %}
+      <div class="write-emails">
+        <button class="btn btn-secondary" type="submit" formaction="/campaigns/{{ campaign.id }}/write-emails">{{ icon('sparkle', 16) }} Write the empty ones for me</button>
+        <p class="hint">Claude writes them from your brief, once. If you leave them empty, that happens with your first draft.
+          {% if has_samples %}The example emails you gave earlier are kept, and Claude uses them for the style.{% endif %}</p>
+      </div>
+      {% endif %}
+      <div class="field">
+        <label for="subject">Subject</label>
+        <input id="subject" name="subject" value="{{ form.subject }}" maxlength="300" autocomplete="off"
+               {% if form.errors.subject %}aria-invalid="true"{% endif %}>
+        {% if form.first_email and not form.subject %}<p class="hint">While this is empty, Claude writes a different subject for each person.</p>{% endif %}
+        {{ field_error(form, 'subject') }}
+      </div>
+      <div class="field">
+        <label for="first_email">First email</label>
+        <textarea id="first_email" name="first_email" rows="12" maxlength="8000"
+                  placeholder="Dear [first name],&#10;&#10;…"
+                  {% if form.errors.first_email %}aria-invalid="true"{% endif %}>{{ form.first_email }}</textarea>
+        {{ field_error(form, 'first_email') }}
+      </div>
+      <div class="field">
+        <label for="follow_ups">Follow-ups</label>
+        <textarea id="follow_ups" name="follow_ups" rows="9" maxlength="8000"
+                  {% if form.errors.follow_ups %}aria-invalid="true"{% endif %}>{{ form.follow_ups }}</textarea>
+        <p class="hint">Sent as a reply to your first email. Put a line of dashes (---) between the first follow-up and the second.</p>
+        {{ field_error(form, 'follow_ups') }}
+      </div>
+      <div class="field">
+        <label for="booking_link">Booking link <span class="label-hint">(optional)</span></label>
+        <input id="booking_link" name="booking_link" type="url" value="{{ form.booking_link }}" maxlength="300"
+               placeholder="https://outlook.office.com/bookwithme/…" {% if form.errors.booking_link %}aria-invalid="true"{% endif %}>
+        <p class="hint">Offered in replies once someone agrees.</p>
+        {{ field_error(form, 'booking_link') }}
+      </div>
+    </fieldset>
+
+    <details class="more-options" {% if form.errors.follow_up_days or form.errors.max_follow_ups or form.errors.model %}open{% endif %}>
+      <summary>More options</summary>
       <div class="field-row">
         <div class="field">
           <label for="follow_up_days">Follow up after (days)</label>
@@ -119,10 +115,11 @@
           {% endfor %}
         </select>
         {{ field_error(form, 'model') }}
-        {% if ai_cost and ai_cost[1] %}<p class="hint">Spent on Claude in this campaign so far: <strong>${{ "%.2f" | format(ai_cost[0]) }}</strong>
-          ({{ ai_cost[1] }} draft{{ "s" if ai_cost[1] != 1 }}, about ${{ "%.3f" | format(ai_cost[0] / ai_cost[1]) }} each).</p>{% endif %}
+        {% if ai_cost and ai_cost[0] %}<p class="hint">Spent on Claude in this campaign so far: <strong>${{ "%.2f" | format(ai_cost[0]) }}</strong>
+          ({{ ai_cost[1] }} draft{{ "s" if ai_cost[1] != 1 }}).</p>{% endif %}
       </div>
-    </fieldset>
+    </details>
+    {% endif %}
 
     <div class="form-actions">
       <button class="btn btn-primary" type="submit">{{ "Save changes" if campaign else "Create campaign" }}</button>

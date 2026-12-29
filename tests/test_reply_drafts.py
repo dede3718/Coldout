@@ -51,8 +51,7 @@ def test_reply_prompt_has_the_conversation_and_their_latest_email(session, campa
     campaign.booking_link = "https://outlook.office.com/bookwithme/user/abc"
     session.add(campaign)
     e = in_conversation(session, campaign, role="agreed", reply_text="Yes, happy to help.")
-    system, user, follow_up = drafting.build_prompt(session, e, "thank her warmly")
-    assert follow_up is False
+    system, user = drafting.reply_prompt(session, e, "thank her warmly")
     assert "https://outlook.office.com/bookwithme/user/abc" in system[1]["text"]  # booking link in the cached brief
     conversation = json.loads(user.split("Conversation so far (oldest first):\n", 1)[1].split("\n\nWrite the", 1)[0])
     assert [m["from"] for m in conversation] == ["the sender (you)", "the contact"]
@@ -104,7 +103,7 @@ def test_sending_the_reply_moves_them_to_waiting_on_them(client, session, campai
 # ---- Booking link in the brief ---------------------------------------------------------------------------------
 
 def test_booking_link_is_saved_and_validated(client, session, campaign):
-    form = {"name": campaign.name, "the_ask": "A call", "tone": "Warm", "language": "English",
+    form = {"name": campaign.name, "the_ask": "A call", "language": "English",
             "follow_up_days": "5", "max_follow_ups": "2", "model": "claude-sonnet-5-5"}
     client.post(f"/campaigns/{campaign.id}/settings", data={**form, "booking_link": "https://calendly.com/sam/20min"})
     session.refresh(campaign)

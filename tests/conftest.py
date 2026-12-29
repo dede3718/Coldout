@@ -39,6 +39,18 @@ class FakeWriter:
                            model=model, input_tokens=1000, output_tokens=500)
 
 
+    def fill(self, model, system, user):
+        """The marked parts only: answers every task listed in the request."""
+        import re
+        from app.services.drafting import DraftResult
+        self.calls.append({"model": model, "system": system, "user": user, "fill": True})
+        if self.error:
+            raise self.error
+        numbers = [int(n) for n in re.findall(r"^⟦(\d+)⟧ ", user.split("Tasks:\n", 1)[1], re.M)]
+        return DraftResult("", "", model, input_tokens=600, output_tokens=60,
+                           parts={n: f"Written part {n}." for n in numbers})
+
+
 class FakeCompose:
     """Stands in for Outlook's compose window."""
 

@@ -435,9 +435,10 @@
       toast(`Please pick at most ${btn.dataset.max} contacts at a time (you picked ${n}).`, "error");
       return;
     }
-    const cost = (n * Number(btn.dataset.draftCost)).toFixed(2);
+    const dollars = n * Number(btn.dataset.draftCost);
+    const cost = dollars < 0.01 ? "Less than $0.01" : `About $${dollars.toFixed(2)}`;
     const ok = await askConfirm({ dataset: {
-      confirm: `Let Claude write drafts for ${n} contact${n > 1 ? "s" : ""}? About $${cost}. ` +
+      confirm: `Let Claude write drafts for ${n} contact${n > 1 ? "s" : ""}? ${cost}. ` +
                "People who already have a draft, have replied, or have no email address are skipped. Nothing is sent.",
       confirmOk: `Write ${n} draft${n > 1 ? "s" : ""}` } });
     if (ok) htmx.ajax("POST", bulkBar().getAttribute("hx-post"), { values: { action: "draft", ids: [...selected] }, swap: "none" });
@@ -611,15 +612,6 @@
   // Close colour pickers when clicking elsewhere
   document.addEventListener("click", (e) => {
     document.querySelectorAll("details.color-picker[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });
-  });
-
-  // Example-email slider (campaign brief): show what the chosen level means.
-  document.addEventListener("input", (e) => {
-    const slider = e.target.closest("[data-fidelity]");
-    if (!slider) return;
-    const label = document.querySelector("[data-fidelity-label]");
-    const text = JSON.parse(slider.dataset.labels)[slider.value] || "";
-    label.replaceChildren(Object.assign(document.createElement("strong"), { textContent: slider.value }), ` — ${text}`);
   });
 
   // ---- Email drafts ----------------------------------------------------------------------

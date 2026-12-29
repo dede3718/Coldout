@@ -538,6 +538,7 @@ tr.is-ignored .map-header, tr.is-ignored .map-samples { opacity: .45; text-decor
 .referral-list li:last-child { border-bottom: 0; padding-bottom: 0; }
 .referral-row { display: grid; gap: 6px; }
 
-/* ---- Example-email fidelity slider ---- */
-.fidelity-scale { display: flex; align-items: center; gap: 12px; }
-.fidelity-scale input[type=range] { flex: 1; min-width: 0; height: 28px; accent-color: var(--accent); cursor: pointer; }
+/* ---- Campaign settings ---- */
+.write-emails { margin: 14px 0; }
+.more-options { margin-bottom: 18px; }
+.more-options summary { cursor: pointer; color: var(--accent); padding: 8px 0; font-weight: 500; }

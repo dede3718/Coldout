@@ -6,7 +6,7 @@ import pytest
 from sqlmodel import select
 
 from app.models import AiCall, Message
-from app.services import draft_jobs, drafting, pipeline
+from app.services import draft_jobs, drafting, email_texts, pipeline
 from app.services.drafting import DraftError, DraftResult, FatalDraftError
 from tests.test_drafting import add
 
@@ -17,6 +17,13 @@ def events(response) -> dict:
 
 def people(session, campaign, n, **kw):
     return [add(session, campaign, first=f"P{i}", email=f"p{i}@x.example", **kw)[1] for i in range(n)]
+
+
+def personal_email(session, campaign):
+    """The campaign has its email already, with one part Claude writes per person."""
+    email_texts.store(campaign, "Interview", "Dear [first name],\n\n[one sentence on their work]", [])
+    session.add(campaign)
+    session.commit()
 
 
 def bulk(client, campaign, enrollments, action="draft"):
@@ -34,9 +41,9 @@ def test_bulk_draft_writes_one_draft_each(client, session, campaign, writer):
     es = people(session, campaign, 4)
     r = bulk(client, campaign, es)
     assert "Claude is writing 4 drafts" in events(r)["toast"]["message"] and events(r)["draftJobChanged"]
-    assert len(writer.calls) == 4
+    assert len(writer.calls) == 1  # the campaign's email, written once and reused for everyone
     assert len(draft_jobs.drafts_to_review(session, campaign.id)) == 4
-    assert len(session.exec(select(AiCall)).all()) == 4
+    assert sorted(c.purpose for c in session.exec(select(AiCall))) == ["draft"] * 4 + ["template"]
     job = draft_jobs.current(campaign.id)
     assert (job.done, job.failed, job.finished) == (4, 0, True)
 
@@ -52,7 +59,7 @@ def test_skips_people_with_a_draft_a_reply_or_no_email(client, session, campaign
     message = events(r)["toast"]["message"]
     assert "writing 1 draft." in message
     assert "Skipped: 1 has a draft, 1 already replied, 1 no email address." in message
-    assert len(writer.calls) == 1
+    assert writer.calls == []  # nothing left to write: the campaign's email exists since the first draft
 
 
 def test_more_than_fifty_is_refused(client, session, campaign, writer):
@@ -87,11 +94,12 @@ def test_one_bad_draft_does_not_stop_the_others(client, session, campaign):
         def __init__(self):
             self.n = 0
 
-        def write(self, model, system, user):
+        def fill(self, model, system, user):
             self.n += 1
             if self.n == 2:
                 raise DraftError("Claude's answer was cut off. Try again.")
-            return DraftResult("S", "B", model, 1000, 300)
+            return DraftResult("", "", model, 600, 60, parts={1: "Your work matters here."})
+    personal_email(session, campaign)
     es = people(session, campaign, 3)
     job = draft_jobs.start(client.app.state.engine, campaign.id, [e.id for e in es], Flaky(), inline=True)
     assert (job.done, job.failed) == (2, 1) and "cut off" in job.errors[0]
@@ -120,9 +128,10 @@ def test_first_draft_runs_alone_to_warm_the_cache(session, campaign, engine):
     order = []
 
     class Recorder:
-        def write(self, model, system, user):
+        def fill(self, model, system, user):
             order.append(threading.current_thread().name)
-            return DraftResult("S", "B", model, 1000, 300)
+            return DraftResult("", "", model, 600, 60, parts={1: "Your work matters here."})
+    personal_email(session, campaign)
     es = people(session, campaign, 4)
     draft_jobs.start(engine, campaign.id, [e.id for e in es], Recorder(), inline=True)
     assert len(order) == 4 and order[0] == threading.current_thread().name  # first one before the pool starts
@@ -140,7 +149,7 @@ def test_banner_and_draft_chips(client, session, campaign):
     rows = client.get(f"/campaigns/{campaign.id}/rows").text
     assert rows.count('class="draft-chip"') == 2
     page = client.get(f"/campaigns/{campaign.id}").text
-    assert "data-bulk-draft" in page and 'data-draft-cost="0.0070"' in page
+    assert "data-bulk-draft" in page and 'data-draft-cost="0.0000"' in page  # same words for everyone: free
 
 
 def test_banner_while_running_polls(client, session, campaign):
@@ -190,7 +199,7 @@ def test_rewrite_in_review_keeps_the_same_draft_on_screen(client, session, campa
     bulk(client, campaign, es)
     first = drafts(session)[0]
     r = client.post(f"/campaigns/{campaign.id}/review/{first.id}/rewrite", data={"instruction": "shorter"})
-    assert "Draft 1 of 2" in r.text and "P0" in r.text and "Interview request 3" in r.text
+    assert "Draft 1 of 2" in r.text and "P0" in r.text and "Interview request 2" in r.text
     assert "shorter" in writer.calls[-1]["user"]
 
 
@@ -222,10 +231,17 @@ def test_three_threads_on_a_real_database_file(tmp_path):
         ids = [add(s, campaign, first=f"T{i}", email=f"t{i}@x.example")[1].id for i in range(12)]
         campaign_id = campaign.id
 
+    written = []
+
     class SlowishWriter:
         def write(self, model, system, user):
+            time.sleep(0.2)
+            written.append(user)
+            return DraftResult("S", "Dear [first name],\n\n[one sentence on their work]", model, 1000, 300)
+
+        def fill(self, model, system, user):
             time.sleep(0.02)
-            return DraftResult("S", "B", model, 1000, 300)
+            return DraftResult("", "", model, 600, 60, parts={1: "Your work matters here."})
     job = draft_jobs.start(file_engine, campaign_id, ids, SlowishWriter(), concurrency=3)
     deadline = time.time() + 20
     while job.running and time.time() < deadline:
@@ -233,5 +249,6 @@ def test_three_threads_on_a_real_database_file(tmp_path):
     assert (job.done, job.failed, job.finished) == (12, 0, True), job.errors
     with Session(file_engine) as s:
         assert len(draft_jobs.drafts_to_review(s, campaign_id)) == 12
-        assert len(s.exec(select(AiCall)).all()) == 12
+        assert len(s.exec(select(AiCall).where(AiCall.purpose == "draft")).all()) == 12
+    assert len(written) == 1  # the campaign's email is written once, not once per thread
     file_engine.dispose()

@@ -6,6 +6,7 @@ from sqlmodel import Session, func, select
 from app.config import MODEL_CHOICES, STAGE_COLORS
 from app.models import (STAGE_KINDS, SYSTEM_ROLES, Campaign, Contact, Enrollment, PipelineTemplate, Stage,
                         StageChange, utcnow)
+from app.services import email_texts
 
 # Built-in stages have a fixed "job" (system_role) that the automation relies on; only their visible name
 # differs between templates. Stages without a role are the user's own and only move by hand.
@@ -71,8 +72,8 @@ ROLE_DEFAULTS = {
     "won": ("Won", "won"), "lost": ("Lost", "lost"),
 }
 
-CAMPAIGN_TEXT_FIELDS = ("name", "about_me", "the_ask", "why_them", "tone", "language", "model", "example_emails",
-                        "booking_link", "follow_up_example")
+CAMPAIGN_TEXT_FIELDS = ("name", "about_me", "the_ask", "language", "model", "booking_link")
+EMAIL_FIELDS = ("subject", "first_email", "follow_ups")  # kept by email_texts, not columns of their own
 
 
 class ValidationError(Exception):
@@ -86,47 +87,52 @@ class CampaignForm:
     name: str = ""
     about_me: str = ""
     the_ask: str = ""
-    why_them: str = ""
-    tone: str = "Warm, concise and professional"
     language: str = "English"
     follow_up_days: str = "5"
     max_follow_ups: str = "2"
     model: str = MODEL_CHOICES[0][0]
-    example_emails: str = ""
-    example_fidelity: str = "4"
-    follow_up_example: str = ""
     booking_link: str = ""
+    subject: str = ""
+    first_email: str = ""
+    follow_ups: str = ""  # separated by a line of dashes
     errors: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_campaign(cls, c: Campaign) -> "CampaignForm":
-        return cls(
+        texts = email_texts.read(c)
+        form = cls(
             **{f: getattr(c, f) for f in CAMPAIGN_TEXT_FIELDS},
             follow_up_days=str(c.follow_up_days),
             max_follow_ups=str(c.max_follow_ups),
-            example_fidelity=str(c.example_fidelity),
+            subject=texts.subject, first_email=texts.first,
+            follow_ups=email_texts.SEPARATOR.join(texts.follow_ups),
         )
+        # "Why them" used to be a box of its own; it now sits under what you ask for.
+        form.the_ask = "\n\n".join(t.strip() for t in (c.the_ask, c.why_them) if t.strip())
+        return form
 
     def validate(self) -> dict:
         """Return clean values or raise ValidationError."""
         errors: dict[str, str] = {}
-        clean = {f: (getattr(self, f) or "").strip() for f in CAMPAIGN_TEXT_FIELDS}
+        clean = {f: (getattr(self, f) or "").strip() for f in (*CAMPAIGN_TEXT_FIELDS, *EMAIL_FIELDS)}
         if not clean["name"]:
             errors["name"] = "Give the campaign a name."
         elif len(clean["name"]) > 120:
             errors["name"] = "Keep the name under 120 characters."
-        if len(clean["example_emails"]) > 8000:
-            errors["example_emails"] = "Keep the examples under 8,000 characters (about three emails)."
-        if len(clean["follow_up_example"]) > 4000:
-            errors["follow_up_example"] = "Keep the follow-up example under 4,000 characters."
+        if len(clean["subject"]) > 300:
+            errors["subject"] = "Keep the subject under 300 characters."
+        if len(clean["first_email"]) > 8000:
+            errors["first_email"] = "Keep the email under 8,000 characters."
+        elif email_texts.has_separator(clean["first_email"]):
+            errors["first_email"] = "Keep one email here: remove the line of dashes (---)."
+        if len(clean["follow_ups"]) > 8000:
+            errors["follow_ups"] = "Keep the follow-ups under 8,000 characters."
         if clean["booking_link"] and (not clean["booking_link"].startswith(("https://", "http://"))
                                       or len(clean["booking_link"]) > 300 or " " in clean["booking_link"]):
             errors["booking_link"] = "Paste the full link, starting with https://"
         if clean["model"] not in {m for m, _ in MODEL_CHOICES}:
             errors["model"] = "Pick one of the listed models."
-        if not str(self.example_fidelity or "").strip():
-            self.example_fidelity = "4"  # not sent (e.g. an older form): the default
-        for key, lo, hi in (("follow_up_days", 1, 60), ("max_follow_ups", 0, 5), ("example_fidelity", 1, 5)):
+        for key, lo, hi in (("follow_up_days", 1, 60), ("max_follow_ups", 0, 5)):
             try:
                 value = int(getattr(self, key))
                 if not lo <= value <= hi:
@@ -137,7 +143,19 @@ class CampaignForm:
         if errors:
             self.errors = errors
             raise ValidationError(errors)
+        clean["why_them"] = ""  # now part of the_ask, see from_campaign
         return clean
+
+
+def _apply_values(campaign: Campaign, values: dict) -> None:
+    for key, value in values.items():
+        if key not in EMAIL_FIELDS:
+            setattr(campaign, key, value)
+    if any(values.get(key) for key in EMAIL_FIELDS) or (
+            any(key in values for key in EMAIL_FIELDS) and campaign.example_fidelity < email_texts.LOOSE):
+        texts = email_texts.read(campaign)
+        email_texts.store(campaign, values.get("subject", texts.subject), values.get("first_email", texts.first),
+                          email_texts.split(values["follow_ups"]) if "follow_ups" in values else texts.follow_ups)
 
 
 def template_stages(session: Session, template: str) -> list[tuple]:
@@ -153,7 +171,8 @@ def template_stages(session: Session, template: str) -> list[tuple]:
 
 def create_campaign(session: Session, values: dict, template: str = DEFAULT_TEMPLATE) -> Campaign:
     stages = template_stages(session, template)
-    campaign = Campaign(**values)
+    campaign = Campaign(name=values["name"])
+    _apply_values(campaign, values)
     session.add(campaign)
     session.flush()
     for position, (name, kind, color, role) in enumerate(stages):
@@ -173,8 +192,7 @@ def create_campaign(session: Session, values: dict, template: str = DEFAULT_TEMP
 
 
 def update_campaign(session: Session, campaign: Campaign, values: dict) -> Campaign:
-    for key, value in values.items():
-        setattr(campaign, key, value)
+    _apply_values(campaign, values)
     session.add(campaign)
     session.commit()
     session.refresh(campaign)

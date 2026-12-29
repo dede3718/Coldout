@@ -103,7 +103,7 @@ def test_campaign_brief_is_sent_as_a_cached_system_block(session, campaign):
     from tests.test_drafting import add
     captured = []
     _, enrollment = add(session, campaign)
-    system, user, _ = drafting.build_prompt(session, enrollment)
+    system, user = drafting.campaign_system(campaign), "Write"
     ClaudeWriter(fake_client(claude_reply(GOOD), captured=captured)).write("claude-sonnet-5-5", system, user)
     sent = json.loads(captured[0].content)["system"]
     assert [b["type"] for b in sent] == ["text", "text"]
@@ -117,3 +117,14 @@ def test_cache_usage_is_read_from_the_response():
     result = ClaudeWriter(fake_client(reply)).write("claude-sonnet-5-5", "S", "U")
     assert (result.input_tokens, result.cache_read_tokens, result.cache_write_tokens) == (200, 900, 0)
     assert result.cost_usd == pytest.approx((200 * 2 + 900 * 0.1 * 2 + 900 * 10) / 1_000_000)
+
+
+def test_fill_asks_only_for_the_marked_parts():
+    captured = []
+    answer = json.dumps({"parts": [{"number": 1, "text": " Your work fits. "}]})
+    result = ClaudeWriter(fake_client(claude_reply(answer), captured=captured)).fill("claude-sonnet-5-5", "S", "U")
+    config = json.loads(captured[0].content)["output_config"]
+    assert config["effort"] == "low" and set(config["format"]["schema"]["properties"]) == {"parts"}
+    assert result.parts == {1: "Your work fits."} and (result.input_tokens, result.output_tokens) == (1200, 900)
+    with pytest.raises(DraftError, match="expected format"):
+        ClaudeWriter(fake_client(claude_reply('{"parts": [{}]}'))).fill("claude-sonnet-5-5", "S", "U")

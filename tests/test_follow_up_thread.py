@@ -1,4 +1,4 @@
-"""Follow-up example (same 1-5 slider) and opening a follow-up as a reply to your last email in Outlook."""
+"""Opening a follow-up as a reply to your last email in Outlook."""
 import json
 from datetime import timedelta
 
@@ -15,10 +15,6 @@ def events(response) -> dict:
     return json.loads(response.headers.get("HX-Trigger", "{}"))
 
 
-def brief_of(system) -> dict:
-    return json.loads(system[1]["text"].split("Campaign brief:\n", 1)[1])
-
-
 def follow_up_due(session, campaign, msg_id="<first-123@uni.example>", email="ana@roastery.example"):
     """Someone you emailed (recorded by Outlook sync) who hasn't answered: a follow-up is due."""
     _, e = add(session, campaign, email=email)
@@ -28,44 +24,6 @@ def follow_up_due(session, campaign, msg_id="<first-123@uni.example>", email="an
     pipeline.move_enrollments(session, [e], pipeline.role_stage(session, campaign.id, "follow_up").id)
     session.commit()
     return e
-
-
-# ---- Follow-up example in the brief ---------------------------------------------------------------
-
-@pytest.mark.parametrize("level,start", [(1, "Use the follow-up example as a fixed template"),
-                                         (3, "Keep the follow-up example's structure"),
-                                         (5, "Understand what the follow-up example")])
-def test_follow_up_example_and_rule_in_the_cached_brief(session, campaign, level, start):
-    campaign.example_emails = "Dear [first name], first email"
-    campaign.follow_up_example = "Dear [first name], just checking in on my last email."
-    campaign.example_fidelity = level
-    session.add(campaign)
-    e = follow_up_due(session, campaign)
-    system, user, follow_up = drafting.build_prompt(session, e)
-    brief = brief_of(system)
-    assert follow_up and brief["follow_up_example"].startswith("Dear [first name], just checking")
-    assert brief["follow_up_example_rule"].startswith(start)
-    assert "follow-ups follow the follow_up_example_rule" in brief["example_emails_rule"]
-    assert "follow_up_example_rule" in user  # the follow-up task points Claude to it
-
-
-def test_no_follow_up_rule_without_a_follow_up_example(session, campaign):
-    campaign.example_emails = "Dear [first name], first email"
-    session.add(campaign)
-    e = follow_up_due(session, campaign)
-    brief = brief_of(drafting.build_prompt(session, e)[0])
-    assert "follow_up_example_rule" not in brief and "For follow-ups and replies" in brief["example_emails_rule"]
-
-
-def test_follow_up_example_saved_and_limited(client, session, campaign):
-    form = {"name": campaign.name, "the_ask": "A call", "tone": "Warm", "language": "English",
-            "follow_up_days": "5", "max_follow_ups": "2", "model": "claude-sonnet-5-5"}
-    assert 'name="follow_up_example"' in client.get(f"/campaigns/{campaign.id}/settings").text
-    client.post(f"/campaigns/{campaign.id}/settings", data={**form, "follow_up_example": "Hi [first name] again"})
-    session.refresh(campaign)
-    assert campaign.follow_up_example == "Hi [first name] again"
-    r = client.post(f"/campaigns/{campaign.id}/settings", data={**form, "follow_up_example": "x" * 4001})
-    assert r.status_code == 422 and "under 4,000 characters" in r.text
 
 
 # ---- Which email to reply to ------------------------------------------------------------------------

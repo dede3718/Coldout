@@ -143,6 +143,8 @@ def _used_draft(session: Session, enrollment: Enrollment, subject: str) -> Messa
     wanted = drafting.subject_key(subject)
     same_subject = [d for d in drafts if drafting.subject_key(d.subject) == wanted]
     approved = [d for d in drafts if d.status == "approved"]
+    # Every version of the campaign's email has the same subject, so the one you opened or copied comes first.
+    same_subject.sort(key=lambda d: d.status != "approved")
     return (same_subject or approved or [None])[0]
 
 
