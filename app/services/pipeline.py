@@ -1,11 +1,10 @@
 """Moving contacts through a campaign's pipeline: moves, removals, undo, the follow-up rule, history.
 
 Rules (plain code, no AI):
-- Moving someone to the "contacted" stage records today as last_contacted_at. Coming from
-  "follow_up" means a follow-up was sent, so follow_up_count goes up by one.
-- The follow-up rule moves people who have been in "contacted" for follow_up_days without a reply
-  to "follow_up", until max_follow_ups is reached. It is evaluated when a campaign is viewed,
-  so it needs no background scheduler and is safe to run repeatedly.
+- Moving someone to "contacted" records today as last_contacted_at. Moving them to "follow_up" ("Follow-up
+  sent") does too, and counts one follow-up.
+- A follow-up is due for whoever is in one of these two stages and hasn't answered for follow_up_days, until
+  max_follow_ups is reached. That is worked out when needed (follow_up_due), never stored: nobody moves.
 """
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -47,10 +46,11 @@ def _apply_move(session: Session, e: Enrollment, from_stage: Stage | None, to: S
     change = StageChange(enrollment_id=e.id, from_stage_id=e.stage_id, to_stage_id=to.id, source=source,
                          created_at=now, updated_at=now)
     session.add(change)
-    if to.system_role == "contacted":
-        if from_stage is not None and from_stage.system_role == "follow_up":
-            e.follow_up_count += 1
+    if to.system_role == "follow_up":
+        e.follow_up_count += 1
         e.last_contacted_at = now
+    elif to.system_role == "contacted" and (from_stage is None or from_stage.system_role != "follow_up"):
+        e.last_contacted_at = now  # (back from "Follow-up sent" is only a correction)
     e.stage_id = to.id
     e.stage_entered_at = now
     session.add(e)
@@ -143,40 +143,32 @@ def apply_undo(session: Session, token: str) -> UndoResult | None:
     return result
 
 
-# ---- Follow-up rule ------------------------------------------------------------------------
+# ---- Follow-ups ----------------------------------------------------------------------------
+
+WAITING_ROLES = ("contacted", "follow_up")  # you wrote to them, no reply yet
+
 
 def is_overdue(e: Enrollment, campaign: Campaign, now: datetime) -> bool:
     since = e.last_contacted_at or e.stage_entered_at
     return now - since >= timedelta(days=campaign.follow_up_days)
 
 
-def apply_follow_up_rule(session: Session, campaign: Campaign, now: datetime | None = None) -> int:
-    """Move overdue 'contacted' people to 'follow_up'. Returns how many were moved."""
-    now = now or utcnow()
-    contacted = role_stage(session, campaign.id, "contacted")
-    follow_up = role_stage(session, campaign.id, "follow_up")
-    if contacted is None or follow_up is None or campaign.archived_at is not None:
-        return 0
-    due = [
-        e for e, _ in session.exec(
-            select(Enrollment, Contact).join(Contact, Contact.id == Enrollment.contact_id)
-            .where(Enrollment.campaign_id == campaign.id, Enrollment.stage_id == contacted.id,
-                   Enrollment.archived_at.is_(None), Contact.archived_at.is_(None))
-        )
-        if is_overdue(e, campaign, now) and e.follow_up_count < campaign.max_follow_ups
-    ]
-    for e in due:
-        _apply_move(session, e, contacted, follow_up, "rule", now)
-    if due:
-        session.commit()
-    return len(due)
+def follow_up_due(e: Enrollment, stage: Stage, campaign: Campaign, now: datetime | None = None) -> bool:
+    """No reply for follow_up_days, and the campaign allows another follow-up."""
+    return (stage.system_role in WAITING_ROLES and e.archived_at is None and campaign.archived_at is None
+            and e.follow_up_count < campaign.max_follow_ups and is_overdue(e, campaign, now or utcnow()))
+
+
+def _exhausted(e: Enrollment, stage: Stage, campaign: Campaign, now: datetime) -> bool:
+    return (stage.system_role in WAITING_ROLES and e.follow_up_count >= campaign.max_follow_ups
+            and is_overdue(e, campaign, now))
 
 
 @dataclass
 class PipelineStatus:
     follow_ups_due: int
     exhausted: int  # still no reply after the maximum number of follow-ups
-    follow_up_stage: Stage | None
+    due_stages: dict[int, int]  # stage id -> how many of them are there
     quiet: int = 0  # you answered, then no reply for follow_up_days ("Awaiting reply" for too long)
     quiet_stage: Stage | None = None
 
@@ -191,31 +183,30 @@ def quiet_days(e: Enrollment, stage: Stage, campaign: Campaign, now: datetime) -
 
 def pipeline_status(session: Session, campaign: Campaign, now: datetime | None = None) -> PipelineStatus:
     now = now or utcnow()
-    contacted = role_stage(session, campaign.id, "contacted")
-    follow_up = role_stage(session, campaign.id, "follow_up")
     rows = session.exec(
-        select(Enrollment).join(Contact, Contact.id == Enrollment.contact_id)
+        select(Enrollment, Stage).join(Contact, Contact.id == Enrollment.contact_id)
+        .join(Stage, Stage.id == Enrollment.stage_id)
         .where(Enrollment.campaign_id == campaign.id, Enrollment.archived_at.is_(None),
                Contact.archived_at.is_(None))
     ).all()
-    due = sum(1 for e in rows if follow_up and e.stage_id == follow_up.id)
-    exhausted = sum(1 for e in rows if contacted and e.stage_id == contacted.id
-                    and e.follow_up_count >= campaign.max_follow_ups and is_overdue(e, campaign, now))
+    due: dict[int, int] = {}
+    for e, stage in rows:
+        if follow_up_due(e, stage, campaign, now):
+            due[stage.id] = due.get(stage.id, 0) + 1
+    exhausted = sum(1 for e, stage in rows if _exhausted(e, stage, campaign, now))
     their_turn = role_stage(session, campaign.id, "their_turn")
-    quiet = sum(1 for e in rows if their_turn and e.stage_id == their_turn.id
+    quiet = sum(1 for e, _ in rows if their_turn and e.stage_id == their_turn.id
                 and quiet_days(e, their_turn, campaign, now) is not None)
-    return PipelineStatus(due, exhausted, follow_up, quiet, their_turn)
+    return PipelineStatus(sum(due.values()), exhausted, due, quiet, their_turn)
 
 
 def card_status(e: Enrollment, stage: Stage, campaign: Campaign, now: datetime | None = None) -> dict:
     """Small facts shown on a card: when contacted, follow-ups sent, whether follow-ups ran out."""
     now = now or utcnow()
     info = {"contacted_at": e.last_contacted_at, "follow_ups": e.follow_up_count,
-            "max_follow_ups": campaign.max_follow_ups, "exhausted": False,
+            "max_follow_ups": campaign.max_follow_ups, "exhausted": _exhausted(e, stage, campaign, now),
+            "follow_up_due": follow_up_due(e, stage, campaign, now),
             "quiet_days": quiet_days(e, stage, campaign, now)}
-    if stage.system_role == "contacted" and e.follow_up_count >= campaign.max_follow_ups \
-            and is_overdue(e, campaign, now):
-        info["exhausted"] = True
     return info
 
 

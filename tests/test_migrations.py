@@ -98,3 +98,42 @@ def test_renaming_stages_keeps_contacts_where_they_are(tmp_path):
     run_migrations(url)
     assert names() == new
     engine.dispose()
+
+
+def test_follow_up_due_becomes_follow_up_sent_and_nobody_is_lost(tmp_path):
+    from alembic import command
+    from alembic.config import Config
+    from sqlmodel import Session
+
+    from app.db import BASE_DIR
+    from app.models import Contact, Enrollment, Stage
+    from app.services import campaigns, contacts
+
+    url = f"sqlite:///{(tmp_path / 'm.db').as_posix()}"
+    run_migrations(url)
+    cfg = Config(str(BASE_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BASE_DIR / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", url)
+    cfg.attributes["configure_logger"] = False
+    engine = make_engine(url)
+    with Session(engine) as s:
+        campaign = campaigns.create_campaign(s, {"name": "Old"})
+        sent, contacted = (contacts.stage_for_role(s, campaign.id, r).id for r in ("follow_up", "contacted"))
+        ids = []
+        for count in (0, 1):  # due for the first follow-up / had one, due for the second
+            contact = Contact(first_name=f"C{count}")
+            s.add(contact)
+            s.flush()
+            e, _ = contacts.enroll(s, campaign.id, contact)
+            e.stage_id, e.follow_up_count = sent, count
+            s.add(e)
+            ids.append(e.id)
+        s.commit()
+    command.stamp(cfg, "e5f6a7b8c9d1")
+    with engine.begin() as db:
+        db.exec_driver_sql("UPDATE stage SET name = 'Follow-up due' WHERE system_role = 'follow_up'")
+    run_migrations(url)
+    with Session(engine) as s:
+        assert s.get(Stage, sent).name == "Follow-up sent"
+        assert [s.get(Enrollment, i).stage_id for i in ids] == [contacted, sent]
+    engine.dispose()

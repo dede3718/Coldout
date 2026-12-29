@@ -36,9 +36,8 @@ def test_moving_to_contacted_records_date_and_follow_ups(session, campaign):
     t0 = utcnow()
     pipeline.move_enrollments(session, [e], stage(session, campaign, "contacted").id, now=t0)
     assert e.last_contacted_at == t0 and e.follow_up_count == 0
-    pipeline.move_enrollments(session, [e], stage(session, campaign, "follow_up").id)
     t1 = t0 + timedelta(days=6)
-    pipeline.move_enrollments(session, [e], stage(session, campaign, "contacted").id, now=t1)
+    pipeline.move_enrollments(session, [e], stage(session, campaign, "follow_up").id, now=t1)
     session.refresh(e)
     assert e.last_contacted_at == t1 and e.follow_up_count == 1
 
@@ -96,20 +95,22 @@ def contacted_days_ago(session, campaign, days, name="Ana", follow_ups=0):
     return contact, e
 
 
-def test_follow_up_rule_moves_only_overdue_contacts(session, campaign):
-    _, due = contacted_days_ago(session, campaign, 5.5, "Due")      # follow_up_days = 5 (default)
-    _, fresh = contacted_days_ago(session, campaign, 3, "Fresh")
-    _, waiting = add(session, campaign, "Not contacted")           # 'To contact' is never touched
-    assert pipeline.apply_follow_up_rule(session, campaign) == 1
-    for e in (due, fresh, waiting):
-        session.refresh(e)
-    assert due.stage_id == stage(session, campaign, "follow_up").id
-    assert fresh.stage_id == stage(session, campaign, "contacted").id
-    assert waiting.stage_id == stage(session, campaign, "new").id
-    last = session.exec(select(StageChange).where(StageChange.enrollment_id == due.id)
-                        .order_by(StageChange.id.desc())).first()
-    assert last.source == "rule"
-    assert pipeline.apply_follow_up_rule(session, campaign) == 0  # idempotent
+def due(session, campaign, now=None):
+    return pipeline.pipeline_status(session, campaign, now).follow_ups_due
+
+
+def test_a_follow_up_is_due_only_for_overdue_contacts_and_nobody_moves(session, campaign):
+    _, late = contacted_days_ago(session, campaign, 5.5, "Due")     # follow_up_days = 5 (default)
+    contacted_days_ago(session, campaign, 3, "Fresh")
+    add(session, campaign, "Not contacted")
+    contacted = stage(session, campaign, "contacted")
+    status = pipeline.pipeline_status(session, campaign)
+    assert status.follow_ups_due == 1 and status.due_stages == {contacted.id: 1}
+    assert late.stage_id == contacted.id
+    sent = stage(session, campaign, "follow_up")
+    pipeline.move_enrollments(session, [late], sent.id)
+    assert due(session, campaign) == 0 and late.follow_up_count == 1
+    assert pipeline.pipeline_status(session, campaign, utcnow() + timedelta(days=5.5)).due_stages[sent.id] == 1, "the second one"
 
 
 def test_follow_up_rule_respects_campaign_delay(session, campaign):
@@ -117,13 +118,13 @@ def test_follow_up_rule_respects_campaign_delay(session, campaign):
     session.add(campaign)
     session.commit()
     contacted_days_ago(session, campaign, 6)
-    assert pipeline.apply_follow_up_rule(session, campaign) == 0
-    assert pipeline.apply_follow_up_rule(session, campaign, now=utcnow() + timedelta(days=5)) == 1
+    assert due(session, campaign) == 0
+    assert due(session, campaign, utcnow() + timedelta(days=5)) == 1
 
 
 def test_follow_up_rule_stops_after_max_follow_ups(session, campaign):
     _, e = contacted_days_ago(session, campaign, 30, follow_ups=2)   # max_follow_ups = 2 (default)
-    assert pipeline.apply_follow_up_rule(session, campaign) == 0
+    assert due(session, campaign) == 0
     status = pipeline.pipeline_status(session, campaign)
     assert status.exhausted == 1 and status.follow_ups_due == 0
     assert pipeline.card_status(e, stage(session, campaign, "contacted"), campaign)["exhausted"]
@@ -136,7 +137,7 @@ def test_follow_up_rule_ignores_removed_and_deleted_contacts(session, campaign):
     deleted.archived_at = utcnow()
     session.add(deleted)
     session.commit()
-    assert pipeline.apply_follow_up_rule(session, campaign) == 0
+    assert due(session, campaign) == 0
 
 
 def test_history_reads_like_a_timeline(session, campaign):
@@ -192,7 +193,7 @@ def test_bulk_requires_selection_and_stage(client, campaign):
     assert "Select at least one" in events(client.post(f"/campaigns/{campaign.id}/bulk", data={"action": "move"}))["toast"]["message"]
 
 
-def test_campaign_page_shows_status_banner_and_runs_rule(client, session, campaign):
+def test_campaign_page_shows_status_banner(client, session, campaign):
     contacted_days_ago(session, campaign, 6, "Overdue")
     contacted_days_ago(session, campaign, 1, "Recent")
     contacted_days_ago(session, campaign, 40, "Silent", follow_ups=2)
@@ -240,7 +241,7 @@ def test_old_table_address_redirects_to_campaign_page(client, campaign):
 def test_context_menu_move_to_data(client, session, campaign):
     _, e = add(session, campaign)
     page = client.get(f"/campaigns/{campaign.id}").text
-    assert 'id="stages-data"' in page and '"name": "Follow-up due"' in page
+    assert 'id="stages-data"' in page and '"name": "Follow-up sent"' in page
     assert f'data-drag-id="{e.id}" data-stage-id="{e.stage_id}"' in page
 
 

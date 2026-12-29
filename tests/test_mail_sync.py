@@ -84,15 +84,18 @@ def after_join(e, hours):
     return e.created_at + timedelta(hours=hours)
 
 
-def test_follow_up_due_goes_back_to_contacted_and_counts(session, campaign):
+def test_a_follow_up_moves_them_to_follow_up_sent_and_counts(session, campaign):
     _, e = add(session, campaign, "Ana", "ana@coop.example")
     pipeline.move_enrollments(session, [e], role(session, campaign, "contacted").id, now=after_join(e, 1))
-    pipeline.move_enrollments(session, [e], role(session, campaign, "follow_up").id, now=after_join(e, 2))
-    m = mail("ana@coop.example"); m.sent_at = after_join(e, 3)
+    m = mail("ana@coop.example"); m.sent_at = after_join(e, 30)
     report = mail_sync.sync_emails(session, [m])
     session.refresh(e)
     assert report.follow_ups == 1 and e.follow_up_count == 1
-    assert e.stage_id == role(session, campaign, "contacted").id
+    assert e.stage_id == role(session, campaign, "follow_up").id
+    again = mail("ana@coop.example", mid="<again>"); again.sent_at = after_join(e, 60)
+    mail_sync.sync_emails(session, [again])
+    session.refresh(e)
+    assert e.follow_up_count == 2 and e.last_contacted_at == again.sent_at
 
 
 def test_second_email_while_contacted_counts_a_follow_up_only_after_24h(session, campaign):
@@ -431,7 +434,7 @@ def test_replied_contacts_are_no_longer_chased_by_follow_up_rule(session, campai
     _, e = add(session, campaign, "Ana", "ana@coop.example")
     pipeline.move_enrollments(session, [e], role(session, campaign, "contacted").id, now=after_join(e, 1))
     mail_sync.sync_emails(session, [reply("ana@coop.example", after_join(e, 2))])
-    assert pipeline.apply_follow_up_rule(session, campaign, now=utcnow() + timedelta(days=30)) == 0
+    assert pipeline.pipeline_status(session, campaign, utcnow() + timedelta(days=30)).follow_ups_due == 0
 
 
 def test_automatic_reply_moves_nobody(session, campaign):

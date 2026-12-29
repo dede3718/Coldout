@@ -48,7 +48,6 @@ def campaign_list(request: Request, session: SessionDep, archived: bool = False)
     campaigns = svc.list_campaigns(session, archived=archived)
     summaries = []
     for c in campaigns:
-        pipeline.apply_follow_up_rule(session, c)
         stages = svc.get_stages(session, c.id)
         counts = svc.stage_counts(session, c.id)
         summaries.append({"campaign": c, "stages": stages, "counts": counts,
