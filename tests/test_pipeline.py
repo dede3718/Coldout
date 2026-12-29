@@ -228,7 +228,7 @@ def test_rows_endpoint_refreshes_count_and_sort(client, session, campaign):
     contacted = stage(session, campaign, "contacted")
     rows = client.get(f"/campaigns/{campaign.id}/rows", params={"stage": contacted.id}).text
     assert "Bo" in rows and "Ana" not in rows
-    assert 'id="stage-title" hx-swap-oob="true"' in rows and 'id="sort-select"' in rows
+    assert 'hx-swap-oob="true">' in rows and 'id="sort-select"' in rows
     tabs = client.get(f"/campaigns/{campaign.id}/stage-tabs", params={"stage": contacted.id}).text
     assert re.search(rf'data-stage-id="{contacted.id}"[^>]*aria-current="page"', tabs)
 

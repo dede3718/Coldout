@@ -1,8 +1,10 @@
-{% from "_macros.html" import icon %}
+{% from "_macros.html" import icon, heat, face %}
 {# Side panel for one contact inside a campaign #}
 <div class="drawer-inner" id="contact-panel" data-contact-id="{{ contact.id }}"
      data-refresh-url="/enrollments/{{ enrollment.id }}/panel">
+  {% set now = stages | selectattr("id", "equalto", enrollment.stage_id) | first %}
   <header class="drawer-head">
+    {{ face(name, now, big=True) }}
     <div class="drawer-title">
       <h2>{{ name }}</h2>
       <p class="muted">{{ contact.role or "" }}{% if contact.role and company %}, {% endif %}{{ company.name if company else "" }}</p>
@@ -27,6 +29,9 @@
           <option value="{{ st.id }}" {% if st.id == enrollment.stage_id %}selected{% endif %}>{{ st.name }}</option>
           {% endfor %}
         </select>
+        {% if now and now.kind != "lost" %}
+        <div class="journey" aria-hidden="true">{% for st in stages if st.kind != "lost" %}<i class="{{ heat(st) if st.position <= now.position }}"></i>{% endfor %}</div>
+        {% endif %}
         <p class="hint">Moved here {{ enrollment.stage_entered_at | timeago }}.
           {% if status.contacted_at %}Last contacted {{ status.contacted_at | timeago }}{% if status.follow_ups %}, {{ status.follow_ups }} of {{ status.max_follow_ups }} follow-up{{ "s" if status.max_follow_ups != 1 }} sent{% endif %}.{% endif %}
           {% if status.follow_up_due %}<strong>Follow-up due.</strong>{% endif %}

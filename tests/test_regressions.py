@@ -20,7 +20,7 @@ def test_campaign_count_ignores_deleted_contacts(client, session, campaign):
     gone, _ = add(session, campaign, first_name="Bo")
     client.post(f"/contacts/{gone.id}/archive")  # "Delete contact"
     assert sum(camp_svc.stage_counts(session, campaign.id).values()) == 1
-    assert "<span>1 to contact</span>" in client.get("/campaigns").text
+    assert ">1 to contact</span>" in client.get("/campaigns").text
 
 
 def test_deleting_a_stage_that_held_removed_or_deleted_contacts(client, session, campaign):

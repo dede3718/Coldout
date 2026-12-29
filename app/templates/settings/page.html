@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon %}
 {% block title %}Settings{% endblock %}
-{% macro key(title, does, masked, action, link, link_text, billing, id) %}
+{% macro key(title, does, masked, action, link, link_text, billing, id, mark) %}
 <details class="set-row" {% if not masked %}open{% endif %}>
-  <summary><strong>{{ title }}</strong><span class="muted">{{ does }}. {{ "Connected" if masked else "Not connected yet" }}</span><span class="set-change">{{ "Change" if masked else "Connect" }}</span></summary>
+  <summary><strong class="set-name">{{ icon(mark) }}{{ title }}</strong><span class="muted">{{ does }}<span class="state {{ 'is-on' if masked }}">{{ "Connected" if masked else "Not connected yet" }}</span></span><span class="set-change">{{ "Change" if masked else "Connect" }}</span></summary>
   <div class="set-body">
     {% if masked %}
     <form class="set-inline" method="post" action="{{ action }}/test" data-submit-once>
@@ -21,13 +22,13 @@
 <header class="page-head"><h1>Settings</h1></header>
 <div class="set">
   <form class="set-row" method="post" action="/settings/profile" data-warn-unsaved>
-    <label for="sender_name"><strong>Your name</strong></label>
+    <label for="sender_name"><strong class="set-name">{{ icon("person") }}Your name</strong></label>
     <input id="sender_name" name="sender_name" type="text" value="{{ profile.sender_name }}" maxlength="100" autocomplete="off" placeholder="Claude signs your emails with it">
     <button class="btn" type="submit">Save</button>
   </form>
 
   <div class="set-row">
-    <strong id="look">Appearance</strong>
+    <strong id="look" class="set-name">{{ icon("look") }}Appearance</strong>
     <div class="seg" role="radiogroup" aria-labelledby="look">
       {% for value, label in (("", "System"), ("light", "Light"), ("dark", "Dark")) %}
       <label><input type="radio" name="theme" value="{{ value }}" data-theme-choice>{{ label }}</label>
@@ -36,9 +37,9 @@
   </div>
 
   <details class="set-row" id="email" {% if choosing or (mail.enabled and mail.last_error) %}open{% endif %}>
-    <summary><strong>Email account</strong>
+    <summary><strong class="set-name">{{ icon("mail") }}Email account</strong>
       <span>{% if mail.enabled %}{{ mail.address or (mail.accounts | join(", ")) or "Your Outlook mailbox" }}
-        <span class="muted">{{ "Gmail" if mail.provider == "google" else "Outlook" }}, {% if mail.last_error %}not up to date{% elif mail.last_sync %}checked {{ mail.last_sync | fromiso | timeago }}{% else %}checking for the first time{% endif %}</span>
+        <span class="muted state {{ 'is-on' if not mail.last_error }}">{{ "Gmail" if mail.provider == "google" else "Outlook" }}, {% if mail.last_error %}not up to date{% elif mail.last_sync %}checked {{ mail.last_sync | fromiso | timeago }}{% else %}checking for the first time{% endif %}</span>
         {% else %}<span class="muted">Not connected yet</span>{% endif %}</span>
       <span class="set-change">{{ "Change" if mail.enabled else "Connect" }}</span></summary>
     <div class="set-body">
@@ -84,7 +85,7 @@
     </div>
   </details>
 
-  {{ key("Claude", "Writes your drafts", masked_key, "/settings/api-key", "https://console.anthropic.com/settings/keys", "console.anthropic.com", "Anthropic bills you directly, so add a little credit there first.", "api_key") }}
-  {{ key("Jev", "Sorts the replies", jev_masked_key, "/settings/typesafe-key", "https://console.typesafe.ai/keys", "console.typesafe.ai", "", "typesafe_key") }}
+  {{ key("Claude", "Writes your drafts", masked_key, "/settings/api-key", "https://console.anthropic.com/settings/keys", "console.anthropic.com", "Anthropic bills you directly, so add a little credit there first.", "api_key", "sparkle") }}
+  {{ key("Jev", "Sorts the replies", jev_masked_key, "/settings/typesafe-key", "https://console.typesafe.ai/keys", "console.typesafe.ai", "", "typesafe_key", "sort") }}
 </div>
 {% endblock %}
