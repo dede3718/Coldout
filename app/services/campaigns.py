@@ -89,7 +89,7 @@ class CampaignForm:
     follow_up_days: str = "5"
     max_follow_ups: str = "2"
     auto_follow_up: str = ""  # "1" when switched on
-    send_from: str = ""  # one of the connected addresses; "" = the default one
+    send_from: str = ""  # one of the connected addresses; "" = none chosen: the first one connected
     model: str = MODEL_CHOICES[0][0]
     booking_link: str = ""
     subject: str = ""

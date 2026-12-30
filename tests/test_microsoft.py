@@ -116,9 +116,7 @@ def test_sign_in_from_the_page_next_to_google(web, signed_in, microsoft, opened)
     assert [(a["address"], a["app"]) for a in mailbox.connected()] == [("sam@gmail.example", "Gmail"), (ME, "Outlook")]
     assert mail_sync.load_settings(ME)["read_calendar"] is True and not signed_in.revoked
     page = web.get("/settings").text
-    assert "sam@gmail.example" in page and ME in page and "Use for new campaigns" in page
-    web.post("/sync/default", data={"address": ME})
-    assert mailbox.current()["address"] == ME
+    assert "sam@gmail.example" in page and ME in page and "new campaigns" not in page.lower()
     web.post("/sync/disconnect", data={"address": ME})
     assert not microsoft_auth.account.of(ME)._token_file().exists() and mailbox.current()["address"] == "sam@gmail.example"
     web.post("/sync/disconnect")

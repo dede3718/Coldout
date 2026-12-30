@@ -109,7 +109,7 @@ def test_unticked_gmail_permission_is_explained_and_unticked_calendar_is_accepte
 def test_settings_shows_each_address_once(web, google, signed_in):
     page = web.get("/settings").text
     assert page.count("<strong>sam@gmail.example</strong>") == 1 and page.count(">Disconnect</button>") == 1
-    assert "New campaigns use it" not in page, "only said when there is a choice"
+    assert "new campaigns" not in page.lower()
 
 
 def test_without_registration_the_google_button_is_off(web, monkeypatch):
@@ -412,9 +412,7 @@ def test_a_second_address_joins_and_campaigns_keep_theirs(session, campaign):
     two(session, campaign)
     assert [(a["address"], a["default"]) for a in mailbox.connected()] == [(A, True), (B, False)]
     assert campaign.send_from == A
-    mail_sync.set_default(session, B)
-    new = camp_svc.create_campaign(session, {"name": "New"})
-    session.refresh(campaign)
+    new = camp_svc.create_campaign(session, {"name": "New", "send_from": B})
     assert (mailbox.for_campaign(campaign)["address"], mailbox.for_campaign(new)["address"]) == (A, B)
 
 
@@ -641,10 +639,13 @@ def save(client, campaign, **data):
     return client.post(f"/campaigns/{campaign.id}/settings", data={"name": campaign.name, **data})
 
 
-def test_send_from_is_only_asked_with_two_addresses(client, session, campaign):
+def test_send_from_is_always_on_the_campaign_pages(client, session, campaign):
+    for page in ("/campaigns/new", f"/campaigns/{campaign.id}/settings"):
+        html = client.get(page).text
+        assert "No address is connected yet" in html and 'name="send_from"' not in html
     mail_sync.use_account(session, "outlook", A)
     for page in ("/campaigns/new", f"/campaigns/{campaign.id}/settings"):
-        assert 'name="send_from"' not in client.get(page).text
+        assert f'<option value="{A}" selected>' in client.get(page).text
     two(session, campaign)
     for page in ("/campaigns/new", f"/campaigns/{campaign.id}/settings"):
         assert f'<option value="{A}" selected>' in client.get(page).text
@@ -655,6 +656,8 @@ def test_choosing_the_address_of_a_campaign(client, session, campaign):
     client.post("/campaigns", data={"name": "From B", "send_from": B})
     new = session.exec(select(Campaign).where(Campaign.name == "From B")).one()
     assert mailbox.for_campaign(new)["address"] == B
+    assert f'<option value="{B}" selected>' in client.get("/campaigns/new").text, "the next one starts with it"
+    assert mailbox.for_campaign(campaign)["address"] == A
     save(client, campaign, send_from=B)
     session.refresh(campaign)
     assert campaign.send_from == B

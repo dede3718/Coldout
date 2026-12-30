@@ -94,12 +94,6 @@ def sync_disconnect(session: SessionDep, address: Annotated[str, Form()] = ""):
     return redirect(ACCOUNTS, f"{address or 'Outlook'} is disconnected. Your contacts and history are still here.")
 
 
-@router.post("/sync/default")
-def sync_default(session: SessionDep, address: Annotated[str, Form()]):
-    mail_sync.set_default(session, address)
-    return redirect(ACCOUNTS, f"New campaigns now send from {address}.")
-
-
 @router.post("/sync/settings")
 def sync_settings(read_reply_text: Annotated[str, Form()] = "", read_calendar: Annotated[str, Form()] = ""):
     for account in mail_sync.connected() or [mail_sync.load_settings()]:

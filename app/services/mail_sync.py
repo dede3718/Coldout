@@ -168,14 +168,6 @@ def _set_default(address: str) -> None:
     settings_store.change("mail_accounts", lambda stored: {**_accounts(stored), "default": address})
 
 
-def set_default(session: Session, address: str) -> None:
-    """New campaigns send from this address. The existing ones keep theirs."""
-    old = load_settings()
-    if address != old["address"] and load_settings(address)["enabled"]:
-        _keep_campaigns(session, old["address"])
-        _set_default(address)
-
-
 def disconnect(session: Session, address: str) -> None:
     """Stop using this address. Its campaigns don't silently send from another one: they ask you to choose."""
     save_settings({"enabled": False, "needs_sign_in": False, "last_error": None, "outbox_waiting": 0}, address)

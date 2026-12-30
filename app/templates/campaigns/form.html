@@ -10,7 +10,12 @@
       </div>
 {% endmacro %}
 {% macro send_from() %}
-      {% if senders | length > 1 %}
+      {% if not senders | selectattr("address") | list %}
+      <div class="field">
+        <strong>Send from</strong>
+        <p class="hint">No address is connected yet. Connect one in <a href="/settings?choose=1#email">Settings</a>, then choose it here.</p>
+      </div>
+      {% else %}
       <div class="field">
         <label for="send_from">Send from</label>
         <select id="send_from" name="send_from" {% if form.errors.send_from %}aria-invalid="true" aria-describedby="send_from-error"{% endif %}>

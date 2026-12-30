@@ -44,12 +44,11 @@
         {% for a in accounts %}
         <li>
           <div><strong>{{ a.address or (a.accounts | join(", ")) or "Your Outlook mailbox" }}</strong>
-            <span class="muted state {{ 'is-on' if not a.last_error }}">{{ app_names[a.provider] }}{% if a.last_error %}, not up to date{% elif a.last_sync %}, checked {{ a.last_sync | fromiso | timeago }}{% else %}, checking for the first time{% endif %}{% if loop.first and accounts | length > 1 %}. New campaigns use it.{% endif %}</span>
+            <span class="muted state {{ 'is-on' if not a.last_error }}">{{ app_names[a.provider] }}{% if a.last_error %}, not up to date{% elif a.last_sync %}, checked {{ a.last_sync | fromiso | timeago }}{% else %}, checking for the first time{% endif %}</span>
             {% if a.last_error %}<p class="draft-problem" role="alert">Coldout couldn't check this mailbox: {{ a.last_error }}</p>{% endif %}
             {% if not a.address %}<p class="hint">Coldout reads {{ "all of these mailboxes" if a.accounts | length > 1 else "this mailbox" }}. To send from it, connect the address below.</p>{% endif %}</div>
           <div class="actions">
             {% if a.needs_sign_in %}<form method="post" action="/sync/sign-in/{{ a.provider }}"><button class="btn btn-primary" name="address" value="{{ a.address }}">Sign in again</button></form>{% endif %}
-            {% if not loop.first and a.address %}<form method="post" action="/sync/default"><button class="btn btn-ghost" name="address" value="{{ a.address }}">Use for new campaigns</button></form>{% endif %}
             <form method="post" action="/sync/disconnect" data-confirm="Disconnect {{ a.address or "Outlook" }}? Coldout stops sending from it and noticing replies to it. Your contacts, history and saved replies stay." data-confirm-ok="Disconnect">
               <button class="btn btn-ghost btn-danger" name="address" value="{{ a.address }}">Disconnect</button></form>
           </div>
@@ -57,7 +56,7 @@
         {% endfor %}
       </ul>
       <details class="rewrite" {% if choosing or not accounts[0].address %}open{% endif %}><summary>Connect another address</summary>
-      <p>Each campaign can send from its own address.</p>
+      <p>You choose the address in each campaign, under Send from.</p>
       {% else %}
       <p>Connect the address you write from. Coldout sends your emails from it and notices the replies.</p>
       {% endif %}

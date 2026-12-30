@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.db import get_session
 from app.models import Campaign, Stage
@@ -82,6 +82,16 @@ def _senders(campaign: Campaign | None = None) -> dict:
     return {"senders": choices, "sender": now}
 
 
+def _senders_for_new(session: Session) -> dict:
+    """A new campaign starts with the address of your latest one, if that is still connected."""
+    choices = mailbox.connected()
+    if not choices:
+        return _senders()
+    latest = session.exec(select(Campaign).order_by(Campaign.id.desc())).first()
+    used = mailbox.for_campaign(latest)["address"] if latest else ""
+    return {"senders": choices, "sender": next((a for a in choices if a["address"] == used), choices[0])}
+
+
 def _addresses(campaign: Campaign | None = None) -> set[str]:
     """What may be saved: what the list offers, or no change at all."""
     return {a["address"] for a in _senders(campaign)["senders"]} | {campaign.send_from if campaign else ""}
@@ -90,7 +100,7 @@ def _addresses(campaign: Campaign | None = None) -> set[str]:
 def _new_form(request: Request, session: Session, form: CampaignForm, template: str, status_code: int = 200):
     return render(request, "campaigns/form.html", {
         "form": form, "campaign": None, "nav": "campaigns",
-        "templates": _template_choices(session), "chosen_template": template, **_senders(),
+        "templates": _template_choices(session), "chosen_template": template, **_senders_for_new(session),
     }, status_code=status_code)
 
 
