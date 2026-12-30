@@ -204,7 +204,7 @@ class Mailbox:
 
 def pretend_sign_in(account, provider):
     """Signing in works without Google or Microsoft: it always connects the made-up address."""
-    account.start = lambda port, path: f"http://127.0.0.1:{PORT}/sync/{provider}/done"
+    account.start = lambda port, path, own_key=None: f"http://127.0.0.1:{PORT}/sync/{provider}/done"
     account.finish = lambda state, code, error="": (ADDRESS, True)
     account.forget = lambda: None
 

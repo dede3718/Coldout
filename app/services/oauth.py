@@ -8,6 +8,7 @@ How signing in works (OAuth for installed apps, with PKCE), the same for both:
 What differs is in google_auth.py and microsoft_auth.py. Which app is asking is identified by the IDs in .env
 (one registration for Coldout, not one per user), or by a key of the address's own: a Google "Personal mode" app only
 opens the mailbox of the account that made it, so each address then has its own key, kept encrypted with its sign-in.
+The key for new sign-ins is put in place by tools/google_key.py.
 """
 import base64
 import hashlib
@@ -53,6 +54,7 @@ class Account:
     name = ""          # "Google"
     mail_name = ""     # what they call the mailbox: "Gmail"
     file_name = ""     # where the encrypted sign-in is kept, next to settings.json
+    key_file_name = ""  # where the key for new sign-ins is kept, encrypted too
     auth_url = token_url = ""
     revoke_url = ""    # empty: there is no way to cancel the access from here
     scopes: tuple[str, ...] = ()
@@ -74,7 +76,14 @@ class Account:
         return httpx.Client(timeout=30)
 
     def configured(self) -> bool:
-        return bool(keys.get(self.id_key) and (not self.secret_key or keys.get(self.secret_key)))
+        return bool(self.saved_key() or keys.get(self.id_key) and (not self.secret_key or keys.get(self.secret_key)))
+
+    def saved_key(self) -> dict | None:
+        """The key for new sign-ins, if one was put in place on this PC."""
+        return self._read(settings_store.PATH.with_name(self.key_file_name)).get("app") if self.key_file_name else None
+
+    def save_key(self, key: dict) -> None:
+        self._write(settings_store.PATH.with_name(self.key_file_name), {"app": key})
 
     def own_key(self) -> dict | None:
         """The key this address was connected with, if it isn't the one in .env."""
@@ -115,16 +124,23 @@ class Account:
         return settings_store.PATH.with_name(self.file_name)
 
     def _save_refresh_token(self, token: str, own_key: dict | None = None) -> None:
-        path = self._token_file()
+        self._write(self._token_file(), {"refresh_token": token, **({"app": own_key} if own_key else {})})
+
+    @staticmethod
+    def _write(path, content: dict) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.touch(mode=0o600)
-        tmp.write_bytes(_encrypt(json.dumps({"refresh_token": token, **({"app": own_key} if own_key else {})}).encode()))
+        tmp.write_bytes(_encrypt(json.dumps(content).encode()))
         tmp.replace(path)
 
     def _saved(self) -> dict:
+        return self._read(self._token_file())
+
+    @staticmethod
+    def _read(path) -> dict:
         try:
-            return json.loads(_decrypt(self._token_file().read_bytes()))
+            return json.loads(_decrypt(path.read_bytes()))
         except Exception:  # missing, damaged, or copied from another PC
             return {}
 
@@ -153,7 +169,8 @@ class Account:
 
     def start(self, port: int, path: str, own_key: dict | None = None) -> str:
         """The address of the sign-in page for a new sign-in, which comes back to this port and path.
-        own_key: ask with this key instead of the one in .env, and keep it with the sign-in."""
+        own_key: ask with this key instead of the usual one. It is kept with the sign-in."""
+        own_key = own_key or self.saved_key()
         if not own_key and not self.configured():
             raise ServiceUnavailable(f"{self.mail_name} sign-in isn't set up in this copy of Coldout yet.")
         redirect_uri = f"http://{self.redirect_host}:{port}{path}"

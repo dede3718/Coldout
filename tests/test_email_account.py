@@ -115,27 +115,28 @@ def test_settings_shows_each_address_once(web, google, signed_in):
 def test_without_registration_the_google_button_is_off(web, monkeypatch):
     monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
     monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
-    page = web.get("/settings").text
-    assert "Outlook sign-in still has to be set up" in page and "Sign in with Gmail" not in page
-    assert "Connect Gmail with your own Google key" in page
+    assert "Gmail and Outlook sign-in still has to be set up" in web.get("/settings").text
     assert "set up in this copy" in web.post("/sync/sign-in/google").text
 
 
 KEY_FILE = b'{"installed": {"client_id": "own-id", "client_secret": "own-secret", "project_id": "p"}}'
 
 
-def _choose_key(web, content=KEY_FILE):
-    return web.post("/sync/google-key", files={"key_file": ("client_secret_x.json", content, "application/json")})
+def _sign_in_with_own_key(web):
+    google_auth.account.save_key(google_auth.read_key_file(KEY_FILE))
+    web.post("/sync/sign-in/google")
 
 
 def _sent_to_token_page(google):
     return [parse_qs(r.content.decode()) for r in google.requests if str(r.url) == google_auth.account.token_url]
 
 
-def test_connect_gmail_with_a_key_file(web, google, opened, monkeypatch):
+def test_sign_in_with_a_key_of_its_own(web, google, opened, monkeypatch):
     monkeypatch.delenv("GOOGLE_CLIENT_ID")
     monkeypatch.delenv("GOOGLE_CLIENT_SECRET")
-    _choose_key(web)
+    _sign_in_with_own_key(web)
+    assert "Gmail and Outlook sign-in still" not in web.get("/settings").text
+    assert b"own-secret" not in settings_store.PATH.with_name("google_key.bin").read_bytes()
     back = google.sign_in(opened[0])
     assert google.asked["client_id"] == "own-id" and "own-secret" not in opened[0]
     assert web.get("/sync/google/done", params=back).status_code == 200
@@ -147,13 +148,14 @@ def test_connect_gmail_with_a_key_file(web, google, opened, monkeypatch):
     with one.http() as client:
         one._access_token(client)
     assert [(q["client_id"], q["client_secret"]) for q in _sent_to_token_page(google)] == [(["own-id"], ["own-secret"])] * 2
+    google_auth.account.save_key({"client_id": "second-id", "client_secret": "s"})  # for connecting another address
     web.post("/sync/sign-in/google", data={"address": "sam@gmail.example"})  # "Sign in again" uses the same key
     google.sign_in(opened[1])
     assert google.asked["client_id"] == "own-id"
 
 
 def test_disconnecting_a_key_of_its_own_leaves_other_apps_signed_in(web, google, opened):
-    _choose_key(web)
+    _sign_in_with_own_key(web)
     web.get("/sync/google/done", params=google.sign_in(opened[0]))
     web.post("/sync/disconnect", data={"address": "sam@gmail.example"})
     one = google_auth.account.of("sam@gmail.example")
@@ -164,8 +166,9 @@ def test_disconnecting_a_key_of_its_own_leaves_other_apps_signed_in(web, google,
 @pytest.mark.parametrize("content,message", [
     (b"not json", "key file. It is the .json file"), (b"[]", "key file. It is the .json file"), (b"\xff\xfe", "key file. It is the .json file"),
     (b'{"installed": {"client_id": "x"}}', "key file. It is the .json file"), (b'{"web": {}}', "made for a website")])
-def test_a_wrong_key_file_is_explained(web, google, opened, content, message):
-    assert message in _choose_key(web, content).text and not opened
+def test_a_wrong_key_file_is_explained(content, message):
+    with pytest.raises(oauth.ServiceUnavailable, match=message):
+        google_auth.read_key_file(content)
 
 
 def test_an_api_that_is_not_switched_on_is_named(signed_in):

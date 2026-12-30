@@ -62,27 +62,13 @@
       <p>Connect the address you write from. Coldout sends your emails from it and notices the replies.</p>
       {% endif %}
       <div class="actions">
-        {% for s in sign_ins if s.ready or s.provider != "google" %}
+        {% for s in sign_ins %}
         <form method="post" action="/sync/sign-in/{{ s.provider }}" data-submit-once><button class="btn" {% if not s.ready %}disabled{% endif %}>Sign in with {{ s.name }}</button></form>
         {% endfor %}
       </div>
-      {% set missing = sign_ins | rejectattr("ready") | rejectattr("provider", "equalto", "google") | map(attribute="name") | list %}
+      {% set missing = sign_ins | rejectattr("ready") | map(attribute="name") | list %}
       <p class="hint">You sign in on their own page, so Coldout never sees your password.
         {% if missing %}{{ missing | join(" and ") }} sign-in still has to be set up in this copy of Coldout.{% endif %}</p>
-      <details class="rewrite" {% if sign_ins | rejectattr("ready") | selectattr("provider", "equalto", "google") | list %}open{% endif %}><summary>Connect Gmail with your own Google key</summary>
-        <ol class="steps">
-          <li>Open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noopener">Google's quick setup</a>, signed in with the address you want to connect.</li>
-          <li>Create a new project for Coldout, choose <strong>Desktop app</strong>, accept the terms, then press <strong>Download JSON</strong>. That file is your key.</li>
-          <li>Switch on the <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener">Gmail API</a> and the <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Google Calendar API</a> in the same project.</li>
-          <li>Choose the file here. Google then asks you to sign in.</li>
-        </ol>
-        <form class="set-inline" method="post" action="/sync/google-key" enctype="multipart/form-data" data-submit-once>
-          <div class="field"><label for="key_file">Key file</label>
-            <input id="key_file" name="key_file" type="file" accept=".json,application/json" required></div>
-          <button class="btn">Continue to Google</button>
-        </form>
-        <p class="hint">Each address needs its own key. Coldout keeps it encrypted on this PC.</p>
-      </details>
       <details class="rewrite" {% if outlook_found | length > 1 %}open{% endif %}><summary>Does your work or university block the sign-in?</summary>
         <p>Then Coldout can use the classic Outlook app on this PC, where you're already signed in. No approval needed.</p>
         <div class="actions">

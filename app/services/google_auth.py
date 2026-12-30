@@ -27,6 +27,7 @@ def read_key_file(content: bytes) -> dict:
 
 class GoogleAccount(oauth.Account):
     name, mail_name, file_name = "Google", "Gmail", "google_account.bin"
+    key_file_name = "google_key.bin"
     auth_url = "https://accounts.google.com/o/oauth2/v2/auth"
     token_url = "https://oauth2.googleapis.com/token"
     revoke_url = "https://oauth2.googleapis.com/revoke"

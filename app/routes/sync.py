@@ -2,14 +2,14 @@
 The sync itself runs by itself in the background (services/mail_sync.py)."""
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from sqlmodel import Session
 
 from app import config
 from app.db import get_session
 from app.models import MailEvent
-from app.services import google_auth, mail_sync, mailbox
+from app.services import mail_sync, mailbox
 from app.services.outlook import MailUnavailable
 from app.web import hx_events, redirect, render
 
@@ -64,23 +64,10 @@ def _sign_in(provider: str):
 def sign_in(provider: str, request: Request, address: Annotated[str, Form()] = ""):
     """Google's or Microsoft's page opens in your normal browser, where you're probably signed in already.
     address: signing in again, with the key that address was connected with."""
-    return _open_sign_in(provider, request, _sign_in(provider).of(address).own_key() if address else None)
-
-
-@router.post("/sync/google-key")
-async def google_key(request: Request, key_file: Annotated[UploadFile, File()]):
-    """Connect a Gmail address with a key of its own: the file Google gave you when you made it."""
-    try:
-        key = google_auth.read_key_file(await key_file.read(100_000))
-    except MailUnavailable as e:
-        return redirect(CHOOSE, str(e), "error")
-    return _open_sign_in("google", request, key)
-
-
-def _open_sign_in(provider: str, request: Request, own_key: dict | None):
     account = _sign_in(provider)
     try:
-        url = account.start(request.url.port or config.PORT, f"/sync/{provider}/done", own_key)
+        url = account.start(request.url.port or config.PORT, f"/sync/{provider}/done",
+                            account.of(address).own_key() if address else None)
     except MailUnavailable as e:
         return redirect(CHOOSE, str(e), "error")
     request.app.state.open_link(url)
