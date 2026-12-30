@@ -4,6 +4,7 @@ import time
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import select
@@ -114,8 +115,66 @@ def test_settings_shows_each_address_once(web, google, signed_in):
 def test_without_registration_the_google_button_is_off(web, monkeypatch):
     monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
     monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
-    assert "Gmail and Outlook sign-in still has to be set up" in web.get("/settings").text
+    page = web.get("/settings").text
+    assert "Outlook sign-in still has to be set up" in page and "Sign in with Gmail" not in page
+    assert "Connect Gmail with your own Google key" in page
     assert "set up in this copy" in web.post("/sync/sign-in/google").text
+
+
+KEY_FILE = b'{"installed": {"client_id": "own-id", "client_secret": "own-secret", "project_id": "p"}}'
+
+
+def _choose_key(web, content=KEY_FILE):
+    return web.post("/sync/google-key", files={"key_file": ("client_secret_x.json", content, "application/json")})
+
+
+def _sent_to_token_page(google):
+    return [parse_qs(r.content.decode()) for r in google.requests if str(r.url) == google_auth.account.token_url]
+
+
+def test_connect_gmail_with_a_key_file(web, google, opened, monkeypatch):
+    monkeypatch.delenv("GOOGLE_CLIENT_ID")
+    monkeypatch.delenv("GOOGLE_CLIENT_SECRET")
+    _choose_key(web)
+    back = google.sign_in(opened[0])
+    assert google.asked["client_id"] == "own-id" and "own-secret" not in opened[0]
+    assert web.get("/sync/google/done", params=back).status_code == 200
+    one = google_auth.account.of("sam@gmail.example")
+    saved = one._token_file().read_bytes()
+    assert b"own-secret" not in saved and b"refresh-secret" not in saved, "encrypted"
+    assert "own-secret" not in settings_store.PATH.read_text(encoding="utf-8") + web.get("/settings").text
+    one._access.update(token=None, until=0.0)  # an hour later
+    with one.http() as client:
+        one._access_token(client)
+    assert [(q["client_id"], q["client_secret"]) for q in _sent_to_token_page(google)] == [(["own-id"], ["own-secret"])] * 2
+    web.post("/sync/sign-in/google", data={"address": "sam@gmail.example"})  # "Sign in again" uses the same key
+    google.sign_in(opened[1])
+    assert google.asked["client_id"] == "own-id"
+
+
+def test_disconnecting_a_key_of_its_own_leaves_other_apps_signed_in(web, google, opened):
+    _choose_key(web)
+    web.get("/sync/google/done", params=google.sign_in(opened[0]))
+    web.post("/sync/disconnect", data={"address": "sam@gmail.example"})
+    one = google_auth.account.of("sam@gmail.example")
+    assert not one._token_file().exists() and one.own_key() is None
+    assert not google.revoked, "Google would sign out every app in the same project"
+
+
+@pytest.mark.parametrize("content,message", [
+    (b"not json", "key file. It is the .json file"), (b"[]", "key file. It is the .json file"), (b"\xff\xfe", "key file. It is the .json file"),
+    (b'{"installed": {"client_id": "x"}}', "key file. It is the .json file"), (b'{"web": {}}', "made for a website")])
+def test_a_wrong_key_file_is_explained(web, google, opened, content, message):
+    assert message in _choose_key(web, content).text and not opened
+
+
+def test_an_api_that_is_not_switched_on_is_named(signed_in):
+    off = httpx.Response(403, json={"error": {"status": "PERMISSION_DENIED", "details": [{"reason": "SERVICE_DISABLED"}]}})
+    client = httpx.Client(transport=httpx.MockTransport(
+        lambda r: signed_in.handle(r) if str(r.url) == google_auth.account.token_url else off))
+    for url, name in ((gmail.EVENTS, "Google Calendar API"), (f"{google_auth.GMAIL}/messages", "Gmail API")):
+        with pytest.raises(oauth.ServiceUnavailable, match=name):
+            google_auth.account.of(signed_in.address).request(client, "GET", url)
 
 
 # ---- Reading Gmail and Google Calendar ---------------------------------------------------------------

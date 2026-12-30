@@ -6,7 +6,8 @@ How signing in works (OAuth for installed apps, with PKCE), the same for both:
 3. Coldout exchanges the code for a "refresh token", which it keeps encrypted for your Windows user.
 
 What differs is in google_auth.py and microsoft_auth.py. Which app is asking is identified by the IDs in .env
-(one registration for Coldout, not one per user).
+(one registration for Coldout, not one per user), or by a key of the address's own: a Google "Personal mode" app only
+opens the mailbox of the account that made it, so each address then has its own key, kept encrypted with its sign-in.
 """
 import base64
 import hashlib
@@ -75,13 +76,23 @@ class Account:
     def configured(self) -> bool:
         return bool(keys.get(self.id_key) and (not self.secret_key or keys.get(self.secret_key)))
 
+    def own_key(self) -> dict | None:
+        """The key this address was connected with, if it isn't the one in .env."""
+        return self._saved().get("app")
+
     def _app(self) -> dict:
+        if own := self.own_key():
+            return own
         app = {"client_id": keys.get(self.id_key)}
         return {**app, "client_secret": keys.get(self.secret_key)} if self.secret_key else app
 
     def address(self, client: httpx.Client, headers: dict) -> str:
         """The email address that just signed in."""
         raise NotImplementedError
+
+    def not_switched_on(self, answer: httpx.Response, url: str) -> str:
+        """What to say if they refused because the app isn't allowed to use this service yet, else ""."""
+        return ""
 
     def granted(self, tokens: dict) -> set[str]:
         return set(tokens.get("scope", "").split())
@@ -103,27 +114,32 @@ class Account:
     def _token_file(self):
         return settings_store.PATH.with_name(self.file_name)
 
-    def _save_refresh_token(self, token: str) -> None:
+    def _save_refresh_token(self, token: str, own_key: dict | None = None) -> None:
         path = self._token_file()
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.touch(mode=0o600)
-        tmp.write_bytes(_encrypt(json.dumps({"refresh_token": token}).encode()))
+        tmp.write_bytes(_encrypt(json.dumps({"refresh_token": token, **({"app": own_key} if own_key else {})}).encode()))
         tmp.replace(path)
 
-    def _refresh_token(self) -> str | None:
+    def _saved(self) -> dict:
         try:
-            return json.loads(_decrypt(self._token_file().read_bytes()))["refresh_token"]
+            return json.loads(_decrypt(self._token_file().read_bytes()))
         except Exception:  # missing, damaged, or copied from another PC
-            return None
+            return {}
+
+    def _refresh_token(self) -> str | None:
+        return self._saved().get("refresh_token")
 
     def _keep_access(self, tokens: dict) -> None:
         self._access.update(token=tokens["access_token"], until=time.monotonic() + tokens.get("expires_in", 0) - 60)
 
     def forget(self) -> None:
-        """Sign out: delete the access here, and ask them to cancel it where that is possible."""
+        """Sign out: delete the access here, and ask them to cancel it where that is possible.
+        Not with a key of its own: Google would then sign out every app that uses the same project."""
         with self._lock:
-            token = self._refresh_token()
+            saved = self._saved()
+            token = None if saved.get("app") else saved.get("refresh_token")
             self._access.update(token=None, until=0.0)
             self._token_file().unlink(missing_ok=True)
         if token and self.revoke_url:
@@ -135,9 +151,10 @@ class Account:
 
     # ---- Signing in --------------------------------------------------------------------------------
 
-    def start(self, port: int, path: str) -> str:
-        """The address of the sign-in page for a new sign-in, which comes back to this port and path."""
-        if not self.configured():
+    def start(self, port: int, path: str, own_key: dict | None = None) -> str:
+        """The address of the sign-in page for a new sign-in, which comes back to this port and path.
+        own_key: ask with this key instead of the one in .env, and keep it with the sign-in."""
+        if not own_key and not self.configured():
             raise ServiceUnavailable(f"{self.mail_name} sign-in isn't set up in this copy of Coldout yet.")
         redirect_uri = f"http://{self.redirect_host}:{port}{path}"
         now = time.monotonic()
@@ -145,10 +162,10 @@ class Account:
         with self._lock:
             for old in [s for s, p in self._pending.items() if now - p["at"] > SIGN_IN_MINUTES * 60]:
                 del self._pending[old]
-            self._pending[state] = {"verifier": verifier, "redirect_uri": redirect_uri, "at": now}
+            self._pending[state] = {"verifier": verifier, "redirect_uri": redirect_uri, "at": now, "own_key": own_key}
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
         return self.auth_url + "?" + urlencode({
-            "client_id": keys.get(self.id_key), "redirect_uri": redirect_uri, "response_type": "code",
+            "client_id": (own_key or self._app())["client_id"], "redirect_uri": redirect_uri, "response_type": "code",
             "scope": " ".join(self.scopes), "state": state, "code_challenge": challenge,
             "code_challenge_method": "S256", **self.extra})
 
@@ -163,7 +180,7 @@ class Account:
         try:
             with self.http() as client:
                 answer = client.post(self.token_url, data={
-                    **self._app(), "code": code, "code_verifier": pending["verifier"],
+                    **(pending["own_key"] or self._app()), "code": code, "code_verifier": pending["verifier"],
                     "redirect_uri": pending["redirect_uri"], "grant_type": "authorization_code"})
                 if answer.status_code != 200:
                     raise ServiceUnavailable(f"{self.name} didn't accept the sign-in. Try again.")
@@ -180,7 +197,7 @@ class Account:
             raise ServiceUnavailable(f"{self.name}'s answer was incomplete. Try signing in again.") from e
         one = self.of(address)
         with one._lock:
-            one._save_refresh_token(refresh_token)
+            one._save_refresh_token(refresh_token, pending["own_key"])
             one._keep_access(tokens)
         return address, self.calendar_scope in granted
 
@@ -201,7 +218,7 @@ class Account:
                 raise ServiceUnavailable(f"{self.name} is having problems. Coldout will try again.")
             tokens = answer.json()
             if tokens.get("refresh_token", refresh_token) != refresh_token:  # Microsoft gives a new one each time
-                self._save_refresh_token(tokens["refresh_token"])
+                self._save_refresh_token(tokens["refresh_token"], self.own_key())
             self._keep_access(tokens)
             return tokens["access_token"]
 
@@ -237,6 +254,8 @@ class Account:
             raise SignInNeeded(f"{self.name} no longer lets Coldout in. Sign in again.")
         if answer.status_code == 404:
             return {}
+        if answer.status_code == 403 and (problem := self.not_switched_on(answer, url)):
+            raise ServiceUnavailable(problem)
         if answer.status_code >= 400:
             raise ServiceUnavailable(f"{self.name} refused the request (error {answer.status_code}). Coldout will try again.")
         return answer.json() if answer.content else {}
