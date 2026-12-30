@@ -62,3 +62,16 @@ def test_pages_let_go_of_their_connection_when_left(client):
     page = client.get("/campaigns").text
     assert page.index('new EventSource("/presence")') < page.index("htmx.min.js")
     assert 'addEventListener("pagehide", () => presence.close())' in page
+
+
+def test_pages_open_in_the_real_browser_even_when_started_by_a_launcher(monkeypatch):
+    """A launcher can set BROWSER to a helper of its own, which swallowed Google's sign-in page."""
+    from app import links
+    opened = []
+    monkeypatch.setenv("BROWSER", "launcher-browser.cmd")
+    monkeypatch.setattr(links.sys, "platform", "win32")
+    monkeypatch.setattr(links.os, "startfile", opened.append, raising=False)
+    links.open_link("https://accounts.google.com/x?a=1&b=2")
+    assert opened == ["https://accounts.google.com/x?a=1&b=2"]
+    with pytest.raises(ValueError):
+        links.open_link("C:/Windows/notepad.exe")

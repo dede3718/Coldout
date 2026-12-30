@@ -5,9 +5,9 @@ this PC (for addresses whose organisation doesn't allow the sign-in). They're co
 contacts are shared between campaigns: a reply has to be recognised whichever campaign the contact is in. Everything
 else asks this module and doesn't care which kind it is.
 """
-import webbrowser
 from urllib.parse import quote
 
+from app.links import open_link as open_in_browser
 from app.services import google_auth, gmail, graph, mail_sync, microsoft_auth, outlook
 
 APP_NAMES = {"outlook": "Outlook", "google": "Gmail", "microsoft": "Outlook"}
@@ -64,7 +64,7 @@ def outlook_addresses(open_outlook=outlook.OutlookComSource) -> list[str]:
         return list(dict.fromkeys(a.strip().lower() for a in source.accounts() if a.strip()))
 
 
-def compose(to: str, subject: str, body: str, address: str | None = None, open_link=webbrowser.open) -> None:
+def compose(to: str, subject: str, body: str, address: str | None = None, open_link=open_in_browser) -> None:
     """Open a filled-in new email from this address. Never sends."""
     account = current(address)
     if account["provider"] == "google":

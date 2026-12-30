@@ -1,6 +1,5 @@
 """Coldout — FastAPI application factory."""
 import os
-import webbrowser
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 
@@ -14,6 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app import config, presence
 from app.config import BASE_DIR, DB_URL
 from app.db import make_engine, run_migrations
+from app.links import open_link as open_in_browser
 from app.routes import campaigns, contacts, drafts, imports, inbox, review, sync
 from app.services import campaigns as campaign_service
 from app.services import gmail, mail_sync, mailbox, sending
@@ -32,7 +32,7 @@ def _hostname(host_header: str) -> str:
 
 def create_app(engine: Engine | None = None, migrate: bool = True, background: bool | None = None,
                mail_source_factory=None, draft_writer=None, compose=None, compose_reply=None,
-               reply_sorter=None, open_link=webbrowser.open, send_email=mailbox.send) -> FastAPI:
+               reply_sorter=None, open_link=open_in_browser, send_email=mailbox.send) -> FastAPI:
     background = migrate if background is None else background  # tests: no background threads
 
     source_factory = mail_source_factory or mailbox.open_source  # tests pass a fake mailbox

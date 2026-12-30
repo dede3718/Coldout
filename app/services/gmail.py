@@ -6,7 +6,6 @@ when a contact takes part.
 """
 import base64
 import re
-import webbrowser
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from email.utils import getaddresses
@@ -14,6 +13,7 @@ from html.parser import HTMLParser
 from typing import Iterator
 from urllib.parse import quote, urlencode
 
+from app.links import open_link as open_in_browser
 from app.services.google_auth import GMAIL, account as google
 from app.services.outlook import CalendarMeeting, ReceivedEmail, RefusedEmail, SentEmail, is_auto_reply, reply_text
 
@@ -272,7 +272,7 @@ def answer_message(address: str, to: str, subject: str, body: str, original_id: 
 
 
 def open_reply(address: str, original_message_id: str | None, to: str, subject: str, body: str,
-               open_link=webbrowser.open) -> bool:
+               open_link=open_in_browser) -> bool:
     """Put a follow-up as a draft in the conversation of your earlier email and open that conversation.
     Without an earlier email: a filled-in new email. Returns True if it is in the conversation. Never sends."""
     account = google.of(address)
