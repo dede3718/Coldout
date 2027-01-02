@@ -358,18 +358,19 @@ def commit(session: Session, campaign_id: int, analysis: Analysis, strategy: str
         raise ValidationError({"strategy": "Pick how to handle existing contacts."})
     mode = {"fill": "fill", "update": "overwrite_nonempty"}.get(strategy)
     result = ImportResult(skipped=analysis.skipped)
+    companies = csvc.CompanyIndex(session)
     try:
         for planned in analysis.rows:
             if not analysis.will_import(planned):
                 continue
             if planned.status == "new":
                 contact = apply_to_contact(session, Contact(), planned.values, "overwrite_nonempty",
-                                           planned.extra)
+                                           planned.extra, companies)
                 result.created += 1
             else:
                 contact = session.get(Contact, planned.contact_id)
                 if mode:
-                    apply_to_contact(session, contact, planned.values, mode, planned.extra)
+                    apply_to_contact(session, contact, planned.values, mode, planned.extra, companies)
                     result.updated += 1
                 else:
                     result.unchanged += 1

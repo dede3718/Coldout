@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.db import get_session
 from app.models import Campaign, Company, Contact, Enrollment, Message, Outgoing, Stage
@@ -36,8 +36,9 @@ def _draft(session: Session, campaign_id: int, message_id: int) -> Message:
 
 def _names(session: Session, queue: list[Message]) -> list[tuple[int, str]]:
     """The waiting drafts and who they're for, for the list on the left."""
-    people = [session.get(Contact, session.get(Enrollment, m.enrollment_id).contact_id) for m in queue]
-    return [(m.id, display_name(contact)) for m, contact in zip(queue, people)]
+    people = dict(session.exec(select(Enrollment.id, Contact).join(Contact, Contact.id == Enrollment.contact_id)
+                               .where(Enrollment.id.in_({m.enrollment_id for m in queue}))).all())
+    return [(m.id, display_name(people[m.enrollment_id])) for m in queue]
 
 
 def _card_context(session: Session, campaign: Campaign, after: int = 0) -> dict:

@@ -103,14 +103,33 @@ def find_company(session: Session, name: str) -> Company | None:
     return None
 
 
+class CompanyIndex:
+    """Finds companies like find_company, from memory: for imports, which look up one for every row."""
+
+    def __init__(self, session: Session):
+        self._exact: dict[str, Company] = {}
+        self._folded: dict[str, Company] = {}
+        for company in session.exec(select(Company).order_by(Company.id)):
+            self.add(company)
+
+    def add(self, company: Company) -> None:
+        self._exact.setdefault(company.name.strip().lower(), company)
+        self._folded.setdefault(fold(company.name), company)
+
+    def find(self, name: str) -> Company | None:
+        return self._exact.get(name.strip().lower()) or self._folded.get(fold(name))
+
+
 def upsert_company(session: Session, name: str, website: str = "", sector: str = "",
-                   overwrite: bool = False) -> Company | None:
+                   overwrite: bool = False, companies: CompanyIndex | None = None) -> Company | None:
     name = (name or "").strip()
     if not name:
         return None
-    company = find_company(session, name)
+    company = companies.find(name) if companies else find_company(session, name)
     if company is None:
         company = Company(name=name, website=website or None, sector=sector or None)
+        if companies:
+            companies.add(company)
     else:
         if website and (overwrite or not company.website):
             company.website = website
@@ -161,7 +180,7 @@ def _free_email(session: Session, email: str, for_contact: Contact) -> None:
 
 
 def apply_to_contact(session: Session, contact: Contact, clean: dict, mode: str = "overwrite",
-                     extra: dict | None = None) -> Contact:
+                     extra: dict | None = None, companies: CompanyIndex | None = None) -> Contact:
     """Write validated values onto a contact.
 
     mode: "overwrite" replaces with every given (non-empty) value, "fill" only fills empty fields.
@@ -175,7 +194,7 @@ def apply_to_contact(session: Session, contact: Contact, clean: dict, mode: str 
         return new
 
     company = upsert_company(session, clean.get("company", ""), clean.get("website", ""),
-                             clean.get("sector", ""), overwrite=mode != "fill")
+                             clean.get("sector", ""), overwrite=mode != "fill", companies=companies)
     if mode == "overwrite":
         contact.company_id = company.id if company else None
         if company:  # the edit form is the source of truth, so empty fields clear values
@@ -341,6 +360,13 @@ class Source:
     key: str  # a campaign id, or NO_CAMPAIGN
     name: str
     rows: list[Row]
+
+
+def has_reusable_people(session: Session, campaign_id: int) -> bool:
+    """Is there anyone who isn't in this campaign yet?"""
+    here = select(Enrollment.contact_id).where(Enrollment.campaign_id == campaign_id, Enrollment.archived_at.is_(None))
+    return session.exec(select(Contact.id).where(Contact.archived_at.is_(None), Contact.id.not_in(here))
+                        ).first() is not None
 
 
 def reusable_people(session: Session, campaign_id: int) -> list[Source]:

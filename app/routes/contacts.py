@@ -106,7 +106,7 @@ def campaign_contacts(campaign_id: int, request: Request, session: SessionDep,
     campaign = _campaign(session, campaign_id)
     return render(request, "campaigns/contacts.html", {
         **_list_ctx(session, campaign, q, stage, sort), "nav": "campaigns", "tab": "contacts",
-        "can_reuse": bool(svc.reusable_people(session, campaign.id))})
+        "can_reuse": svc.has_reusable_people(session, campaign.id)})
 
 
 @router.get("/campaigns/{campaign_id}/rows")

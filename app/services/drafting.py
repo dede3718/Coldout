@@ -251,7 +251,12 @@ def already_answered(session: Session, enrollment: Enrollment) -> bool:
                                         Message.status.in_(("sent", "received")))
         .order_by(Message.sent_at.desc(), Message.id.desc())
     ).all()
-    return bool(rows) and rows[0] == "out" and "in" in rows
+    return _you_wrote_last(rows)
+
+
+def _you_wrote_last(directions: list[str]) -> bool:
+    """directions: of the emails sent and received, newest first."""
+    return "in" in directions and directions[0] == "out"
 
 
 def draft_mode(session: Session, enrollment: Enrollment) -> str | None:
@@ -576,23 +581,43 @@ def campaign_model(campaign: Campaign) -> str:
 
 
 def draft_fits(session: Session, enrollment: Enrollment, draft: Message) -> bool:
-    """Is this unsent draft still the email to send? Once they reply, a first email or follow-up isn't; once
+    """Is this unsent draft still the email to send? See drafts_that_fit."""
+    return bool(drafts_that_fit(session, [(enrollment, draft)]))
+
+
+def drafts_that_fit(session: Session, drafts: list[tuple[Enrollment, Message]]) -> list[Message]:
+    """The unsent drafts that are still the email to send. Once they reply, a first email or follow-up isn't; once
     you've answered, neither is a reply. Drafts that don't fit are only hidden: moving the contact back shows
     them again. Someone moved by hand, with no reply recorded, keeps their draft.
+
+    Three queries, however many drafts there are.
     """
-    written = session.exec(select(AiCall).where(AiCall.message_id == draft.id, AiCall.purpose.in_(DRAFT_PURPOSES))
-                           .order_by(AiCall.id.desc())).first()
-    if written is None:
-        return True
-    in_conversation = session.get(Stage, enrollment.stage_id).system_role in CONVERSATION_ROLES
+    calls = session.exec(select(AiCall).where(AiCall.message_id.in_([d.id for _, d in drafts]),
+                                              AiCall.purpose.in_(DRAFT_PURPOSES)).order_by(AiCall.id))
+    written = {call.message_id: call for call in calls}  # the latest one of each draft
+    if not written:
+        return [d for _, d in drafts]
+    enrollments = [e for e, d in drafts if d.id in written]
+    roles = dict(session.exec(select(Stage.id, Stage.system_role).where(
+        Stage.id.in_({e.stage_id for e in enrollments}))).all())
+    emails: dict[int, list] = {}  # newest first
+    for email in session.exec(
+            select(Message.enrollment_id, Message.direction, Message.status, Message.sent_at, Message.updated_at)
+            .where(Message.enrollment_id.in_({e.id for e in enrollments}))
+            .order_by(Message.sent_at.desc(), Message.id.desc())):
+        emails.setdefault(email.enrollment_id, []).append(email)
+    return [d for e, d in drafts if d.id not in written
+            or _still_fits(written[d.id], roles[e.stage_id] in CONVERSATION_ROLES, emails.get(e.id, []))]
+
+
+def _still_fits(written: AiCall, in_conversation: bool, emails: list) -> bool:
+    """written: the call that wrote the draft. emails: everything between you and the contact, newest first."""
     if written.purpose == "reply":
-        if not in_conversation or already_answered(session, enrollment):
+        if not in_conversation or _you_wrote_last([m.direction for m in emails if m.status in ("sent", "received")]):
             return False
-    elif in_conversation and session.exec(select(Message.id).where(
-            Message.enrollment_id == enrollment.id, Message.direction == "in")).first() is not None:
+    elif in_conversation and any(m.direction == "in" for m in emails):
         return False
-    sent = session.exec(select(Message).where(Message.enrollment_id == enrollment.id, Message.direction == "out",
-                                              Message.status == "sent")).all()
+    sent = [m for m in emails if m.direction == "out" and m.status == "sent"]
     if any(m.sent_at and m.sent_at > written.created_at for m in sent):
         return False  # you've sent them something else since
     # A first email is also outdated when the sync only now finds one you had already sent.
@@ -679,7 +704,7 @@ def generate_draft(session: Session, enrollment: Enrollment, writer, instruction
         draft.subject = reply_subject(session, enrollment)
     session.add(draft)
     session.flush()
-    # Logged even when it was free: the log also says what kind of email each draft is (see draft_fits).
+    # Logged even when it was free: the log also says what kind of email each draft is (see drafts_that_fit).
     _log_call(session, campaign, result, mode if mode in ("reply", "follow_up") else "draft", enrollment.id, draft.id)
     for call in written:  # the campaign's email was written for this draft: show its cost there
         call.enrollment_id, call.message_id = enrollment.id, draft.id

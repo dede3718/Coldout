@@ -136,11 +136,11 @@ def _one(engine, job: DraftJob, writer, enrollment_id: int) -> None:
 def drafts_to_review(session: Session, campaign_id: int) -> list[Message]:
     """Unreviewed drafts in this campaign that still fit, oldest first (the review queue)."""
     rows = session.exec(
-        select(Message, Enrollment).join(Enrollment, Enrollment.id == Message.enrollment_id)
+        select(Enrollment, Message).join(Enrollment, Enrollment.id == Message.enrollment_id)
         .join(Contact, Contact.id == Enrollment.contact_id)
         .where(Enrollment.campaign_id == campaign_id, Enrollment.archived_at.is_(None),
                Contact.archived_at.is_(None), Message.direction == "out", Message.status == "draft",
                Message.archived_at.is_(None))
         .order_by(Message.id)
     ).all()
-    return [m for m, enrollment in rows if drafting.draft_fits(session, enrollment, m)]
+    return drafting.drafts_that_fit(session, rows)
