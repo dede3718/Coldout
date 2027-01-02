@@ -109,7 +109,7 @@ class CampaignForm:
             subject=texts.subject, first_email=texts.first,
             follow_ups=email_texts.SEPARATOR.join(texts.follow_ups),
         )
-        # These used to be three boxes.
+        # Older campaigns stored these separately.
         form.the_ask = "\n\n".join(t.strip() for t in (c.about_me, c.the_ask, c.why_them) if t.strip())
         return form
 

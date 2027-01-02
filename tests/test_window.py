@@ -64,8 +64,8 @@ def test_pages_let_go_of_their_connection_when_left(client):
     assert 'addEventListener("pagehide", () => presence.close())' in page
 
 
-def test_pages_open_in_the_real_browser_even_when_started_by_a_launcher(monkeypatch):
-    """A launcher can set BROWSER to a helper of its own, which swallowed Google's sign-in page."""
+def test_pages_open_in_the_real_browser_whatever_BROWSER_says(monkeypatch):
+    """BROWSER can point to a program that never shows the page."""
     from app import links
     opened = []
     monkeypatch.setenv("BROWSER", "launcher-browser.cmd")

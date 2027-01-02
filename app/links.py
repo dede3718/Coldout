@@ -5,8 +5,8 @@ import webbrowser
 
 
 def open_link(url: str) -> None:
-    """Asks Windows directly. Python's webbrowser first tries the BROWSER setting, and a launcher can point that at a
-    helper that only notes Coldout's own address: a Google or Gmail page would then never appear."""
+    """Asks Windows directly. Python's webbrowser first tries the BROWSER environment variable, which can
+    point to something that never shows the page."""
     if not url.startswith(("https://", "http://", "mailto:")):
         raise ValueError("Not a web address")
     if sys.platform == "win32":

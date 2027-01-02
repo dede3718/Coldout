@@ -18,7 +18,7 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 @router.get("/inbox")
 def old_needs_you_page():
-    """There used to be a "Needs you" page; replies are now sorted inside their campaign."""
+    """Bookmarks: replies are sorted inside their campaign."""
     return redirect("/campaigns")
 
 

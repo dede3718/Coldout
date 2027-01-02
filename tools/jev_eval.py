@@ -13,7 +13,7 @@ from app.services.reply_sorting import OUTCOMES, JevSorter, decide  # noqa: E402
 
 REQUEST = "A 20-minute video interview about how your company sources green coffee, for a research report."
 EARLIER = {"subject": "Interview request: coffee value chain research",
-           "text": "Dear Ms Rochat, I am a researcher researching the green coffee value chain. "
+           "text": "Dear Ms Rochat, I am a researcher studying the green coffee value chain. "
                    "Would you have 20 minutes for a short video interview in the coming weeks? Best regards, Sam"}
 ALL_ROLES = {"new", "contacted", "follow_up", "replied", "your_turn", "their_turn", "agreed", "meeting", "won", "lost"}
 

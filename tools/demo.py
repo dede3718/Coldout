@@ -99,7 +99,7 @@ Timo Graf|Owner|Graf & Töchter|8|20|It was good to meet you.
 """.strip()
 FIRST = """Dear [first name],
 
-I am a researcher, and my report follows coffee from farm to cup. [one sentence on why their work matters here]
+I work for a small research group, and our next report follows coffee from farm to cup. [one sentence on why their work matters here]
 
 Would you have 30 minutes for a video interview in January? I will not ask about confidential prices, and you will receive the finished report.
 
@@ -281,8 +281,8 @@ def main():
         fill(session, "Bakery websites", "A 15-minute call about a simple website with online orders.", "Web designer in Z\u00fcrich.",
              BAKERIES, "A website for your bakery", FIRST, FOLLOW, "German")
         coffee = fill(session, "Coffee value chain", "A 30-minute video interview about how you buy, move or roast coffee. "
-                      "Your experience is central to the report, and you receive the report.",
-                      "Researcher, writing a report on the coffee value chain.",
+                      "Your experience is central to the report, and you receive a copy.",
+                      "Researcher at a small research group, writing a report on the coffee value chain.",
                       COFFEE, "Interview for a report on coffee", FIRST, FOLLOW)
         writer = Claude()
         writer_sleep, time.sleep = time.sleep, lambda _s: None

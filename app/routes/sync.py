@@ -21,7 +21,7 @@ ACCOUNTS = "/settings#email"
 
 @router.get("/sync")
 def old_sync_page():
-    """There used to be a page for this; the email account is now one line in Settings."""
+    """Bookmarks: the email account is part of Settings."""
     return redirect("/settings")
 
 

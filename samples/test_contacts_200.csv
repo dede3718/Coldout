@@ -6,7 +6,7 @@ Fernanda;Santos;fernanda.santos@tamarindo-farmers-union.example;Tamarindo Farmer
 Hannah;Wilson;hannah.wilson@sul-de-minas-import-srl.example;Sul de Minas Import Srl;Buyer;Trading;sul-de-minas-import-srl.example;;Importer;Germany;
 Mwangi;Kariuki;mwangi.kariuki@finca-riverbend.example;Finca Riverbend;Owner;Production;finca-riverbend.example;linkedin.example/in/mwangi-kariuki;Producer;Kenya;Has published a report on EUDR compliance
 Otieno;Kariuki;otieno.kariuki@fazenda-limmat.example;Fazenda Limmat;Owner;Production;fazenda-limmat.example;;Producer;Ethiopia;
-Nguyễn Anh;Văn;nguyen-anh.van@finca-riverbend.example;Finca Riverbend;Farm manager;Production;finca-riverbend.example;linkedin.example/in/nguyen-anh-van;Producer;Kenya;Recommended by a professor at a university
+Nguyễn Anh;Văn;nguyen-anh.van@finca-riverbend.example;Finca Riverbend;Farm manager;Production;finca-riverbend.example;linkedin.example/in/nguyen-anh-van;Producer;Kenya;Recommended by a colleague
 Emma;Taylor;emma.taylor@nyanza-shipping.example;Nyanza Shipping;Customs specialist;Logistics;nyanza-shipping.example;;Logistics;Switzerland;Has published a report on EUDR compliance
 Hoàng Lan;Quang;hoang-lan.quang@rheintal-trading-co.example;Rheintal Trading Co.;Logistics officer;Trading;rheintal-trading-co.example;linkedin.example/in/hoang-lan-quang;Exporter;Ethiopia;
 Giulia;Rossi;giulia.rossi@cafe-montreux.example;Café Montreux;Barista trainer;Hospitality;;;Café;Switzerland;
@@ -48,8 +48,8 @@ Nina;Schmid;nina.schmid@la-esperanza-roasters.example;La Esperanza Roasters;Qual
 Nina;Meier;nina.meier@cafe-cauca.example;Café Cauca;Barista trainer;Hospitality;cafe-cauca.example;linkedin.example/in/nina-meier;Café;Switzerland;
 Otieno;Wambui;otieno.wambui@finca-la-esperanza.example;Finca La Esperanza;Head of quality;Production;finca-la-esperanza.example;linkedin.example/in/otieno-wambui;Producer;Brazil;Interested in sharing data on farmgate prices
 Grace;Wilson;grace.wilson@valais-coffee-importers-bv.example;Valais Coffee Importers BV;Buyer;Trading;valais-coffee-importers-bv.example;;Importer;Germany;
-Lea;Keller;lea.keller@rigi-sustainable-coffee-foundation.example;Rigi Sustainable Coffee Foundation;Program officer;Certification & NGOs;;;Certification;Colombia;Recommended by a professor at a university
-Noémie;Favre;noemie.favre@transports-guji.example;Transports Guji;Customs specialist;Logistics;transports-guji.example;;Logistics;Belgium;Recommended by a professor at a university
+Lea;Keller;lea.keller@rigi-sustainable-coffee-foundation.example;Rigi Sustainable Coffee Foundation;Program officer;Certification & NGOs;;;Certification;Colombia;Recommended by a colleague
+Noémie;Favre;noemie.favre@transports-guji.example;Transports Guji;Customs specialist;Logistics;transports-guji.example;;Logistics;Belgium;Recommended by a colleague
 Chiara;Bianchi;chiara.bianchi@rosterei-saane.example;Rösterei Saane;Head roaster;Roasting;;linkedin.example/in/chiara-bianchi;Roaster;Germany;Works on traceability pilots
 Nguyễn Anh;Đức;nguyen-anh.uc@hacienda-rheintal.example;Hacienda Rheintal;Agronomist;Production;hacienda-rheintal.example;;Producer;Kenya;
 Alessandro;Bianchi;alessandro.bianchi@engadin-grossiste.example;Engadin Grossiste;Purchasing director;Distribution;;;Distributor;Switzerland;
@@ -108,14 +108,14 @@ Mateo;Morales;mateo.morales@alto-huila-estate.example;Alto Huila Estate;Agronomi
 James;Wilson;james.wilson@el-paraiso-freight-ag.example;El Paraíso Freight AG;Customs specialist;Logistics;el-paraiso-freight-ag.example;linkedin.example/in/james-wilson;Logistics;Switzerland;Has published a report on EUDR compliance
 Sabine;Keller;sabine.keller@torrefaction-rheintal.example;Torréfaction Rheintal;Founder;Roasting;torrefaction-rheintal.example;;Roaster;Switzerland;Previously declined a survey in 2025
 Achieng;Odhiambo;achieng.odhiambo@finca-riverbend.example;Finca Riverbend;Agronomist;Production;finca-riverbend.example;linkedin.example/in/achieng-odhiambo;Producer;Kenya;
-Meseret;Bekele;meseret.bekele@finca-riverbend.example;Finca Riverbend;Farm manager;Production;finca-riverbend.example;;Producer;Kenya;Recommended by a professor at a university
+Meseret;Bekele;meseret.bekele@finca-riverbend.example;Finca Riverbend;Farm manager;Production;finca-riverbend.example;;Producer;Kenya;Recommended by a colleague
 Sébastien;Perrin;sebastien.perrin@engadin-grossiste.example;Engadin Grossiste;Key account manager;Distribution;engadin-grossiste.example;;Distributor;Switzerland;
 Lê Thu;Thị;le-thu.thi@fazenda-limmat.example;Fazenda Limmat;Owner;Production;fazenda-limmat.example;linkedin.example/in/le-thu-thi;Producer;Ethiopia;Speaks French and Spanish
 Lukas;Meier;lukas.meier@engadin-grossiste.example;Engadin Grossiste;Category manager;Distribution;;;Distributor;Switzerland;
 Loïc;Girard;loic.girard@engadin-grossiste.example;Engadin Grossiste;Key account manager;Distribution;engadin-grossiste.example;;Distributor;Switzerland;Works on traceability pilots
 Élise;Morel;elise.morel@rosterei-saane.example;Rösterei Saane;Quality manager;Roasting;rosterei-saane.example;linkedin.example/in/elise-morel;Roaster;Germany;Has published a report on EUDR compliance
 Andrés;Ortiz;andres.ortiz@finca-ticino.example;Finca Ticino;Farm manager;Production;finca-ticino.example;;Producer;Brazil;Interested in sharing data on farmgate prices
-Céline;Bonvin;celine.bonvin@goldleaf-coffee-importers-bv.example;Goldleaf Coffee Importers BV;Trader;Trading;goldleaf-coffee-importers-bv.example;;Importer;Germany;Recommended by a professor at a university
+Céline;Bonvin;celine.bonvin@goldleaf-coffee-importers-bv.example;Goldleaf Coffee Importers BV;Trader;Trading;goldleaf-coffee-importers-bv.example;;Importer;Germany;Recommended by a colleague
 Daniel;Wilson;daniel.wilson@oakwood-roasters.example;Oakwood Roasters;Quality manager;Roasting;oakwood-roasters.example;;Roaster;Germany;Interested in sharing data on farmgate prices
 Alessandro;Romano;alessandro.romano@oakwood-roasters.example;Oakwood Roasters;Responsable achats;Roasting;oakwood-roasters.example;linkedin.example/in/alessandro-romano;Roaster;Germany;
 Jean-Marc;Chappuis;jean-marc.chappuis@transports-guji.example;Transports Guji;Account manager;Logistics;transports-guji.example;linkedin.example/in/jean-marc-chappuis;Logistics;Belgium;

@@ -59,7 +59,7 @@ def main():
     SQLModel.metadata.create_all(engine)
     total = 0.0
     with Session(engine) as session:
-        brief = {"name": "Cache check", "about_me": "Researcher researching the green coffee value chain",
+        brief = {"name": "Cache check", "about_me": "Researcher studying the green coffee value chain",
                  "the_ask": "A 20-minute video interview. Their first-hand view of sourcing matters to us.",
                  "language": "English"}
         plain = campaigns.create_campaign(session, brief)

@@ -129,7 +129,7 @@ def campaign_stage_tabs(campaign_id: int, request: Request, session: SessionDep,
 
 @router.get("/campaigns/{campaign_id}/table")
 def campaign_table_redirect(campaign_id: int, request: Request):
-    """The old Table view is now the "All" tab of the campaign page."""
+    """Bookmarks: the list of contacts is the "All" tab of the campaign page."""
     query = f"?{request.url.query}" if request.url.query else ""
     return redirect(f"/campaigns/{campaign_id}{query}")
 
@@ -422,7 +422,7 @@ async def contacts_reuse_add(campaign_id: int, request: Request, session: Sessio
 
 @router.get("/contacts")
 def old_contacts_page():
-    """There used to be an "All contacts" page; people are now managed inside their campaigns."""
+    """Bookmarks: contacts are managed inside their campaigns."""
     return redirect("/campaigns")
 
 

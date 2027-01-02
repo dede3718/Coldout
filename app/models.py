@@ -1,7 +1,7 @@
 """Database tables.
 
 People and companies exist once. A Campaign *enrolls* contacts through Enrollment, which holds
-everything campaign-specific (stage, follow-ups, priority). See the plan for the reasoning.
+everything campaign-specific (stage, follow-ups, priority).
 
 Every table has an integer `id` primary key plus created_at / updated_at. Rows that the user can
 "delete" are soft-deleted through `archived_at` so nothing is lost by accident.

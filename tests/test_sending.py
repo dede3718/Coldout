@@ -391,7 +391,7 @@ def test_a_conversation_stays_on_its_address_when_the_campaign_changes(session, 
     session.commit()
     mailer = Mailer()
     assert sending.send_all(session, campaign.id, now) == (3, 0)
-    assert sending.view(session, campaign.id, now).senders == [ME, OTHER]
+    assert sending.view(session, campaign.id, now).senders == sorted([ME, OTHER])
     for address in (ME, OTHER):
         mail_sync.save_settings({"last_sync": (now + timedelta(seconds=1)).isoformat(), "last_error": None}, address)
     drain(session, mailer, now + sending.UNDO_TIME)
